@@ -271,7 +271,7 @@ func (p *OceanstorDTreePlugin) Validate(ctx context.Context, param map[string]in
 // CreateSnapshot used to create snapshot
 func (p *OceanstorDTreePlugin) CreateSnapshot(ctx context.Context, s string, s2 string,
 	parameters map[string]interface{}) (map[string]interface{}, error) {
-	return nil, errors.New("oceanstor-dtree not support snapshot feature")
+	return nil, errors.New("oceanstor-dtree does not support snapshot feature")
 }
 
 // DeleteSnapshot used to delete snapshot

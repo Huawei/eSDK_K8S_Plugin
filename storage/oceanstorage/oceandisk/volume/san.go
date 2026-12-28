@@ -331,7 +331,7 @@ func (p *SAN) expandLocalNamespace(ctx context.Context, params, taskResult map[s
 	if err != nil {
 		return nil, err
 	} else if len(pool) == 0 {
-		return nil, fmt.Errorf("storage pool: [%s] dose not exist", localParentName)
+		return nil, fmt.Errorf("storage pool: [%s] does not exist", localParentName)
 	}
 
 	// 2. do expand

@@ -149,7 +149,7 @@ func (p *OceanstorASeriesDtreePlugin) QueryVolume(ctx context.Context, name stri
 // DeleteVolume deletes a DTree volume (not implemented, use DeleteDTreeVolume instead)
 func (p *OceanstorASeriesDtreePlugin) DeleteVolume(ctx context.Context, name string,
 	params map[string]interface{}) error {
-	return errors.New("not implement, use DeleteDTreeVolume instead")
+	return errors.New("not implemented, use DeleteDTreeVolume instead")
 }
 
 // DeleteDTreeVolume deletes a DTree volume
@@ -159,7 +159,7 @@ func (p *OceanstorASeriesDtreePlugin) DeleteDTreeVolume(ctx context.Context, dTr
 
 // ExpandVolume expands a DTree volume (not implemented, use ExpandDTreeVolume instead)
 func (p *OceanstorASeriesDtreePlugin) ExpandVolume(ctx context.Context, name string, size int64) (bool, error) {
-	return false, errors.New("not implement, use ExpandDTreeVolume instead")
+	return false, errors.New("not implemented, use ExpandDTreeVolume instead")
 }
 
 // ExpandDTreeVolume expands a DTree volume capacity

@@ -158,12 +158,12 @@ func (p *FusionStorageDTreePlugin) QueryVolume(ctx context.Context, name string,
 
 // DeleteVolume used to delete volume
 func (p *FusionStorageDTreePlugin) DeleteVolume(ctx context.Context, s string, _ map[string]interface{}) error {
-	return errors.New("fusionstorage-dtree not support DeleteVolume feature")
+	return errors.New("fusionstorage-dtree does not support DeleteVolume feature")
 }
 
 // ExpandVolume used to expand volume
 func (p *FusionStorageDTreePlugin) ExpandVolume(ctx context.Context, s string, i int64) (bool, error) {
-	return false, errors.New("fusionstorage-dtree not support ExpandVolume feature")
+	return false, errors.New("fusionstorage-dtree does not support ExpandVolume feature")
 }
 
 // AttachVolume attach volume to node and return storage mapping info.
@@ -175,18 +175,18 @@ func (p *FusionStorageDTreePlugin) AttachVolume(_ context.Context, _ string, par
 // ModifyVolume used to modify volume attributes
 func (p *FusionStorageDTreePlugin) ModifyVolume(_ context.Context, _ string, _ pkgVolume.ModifyVolumeType,
 	_ map[string]string) error {
-	return errors.New("fusionstorage-dtree not support modify volume feature")
+	return errors.New("fusionstorage-dtree does not support modify volume feature")
 }
 
 // CreateSnapshot used to create snapshot
 func (p *FusionStorageDTreePlugin) CreateSnapshot(ctx context.Context, s string, s2 string,
 	parameters map[string]interface{}) (map[string]interface{}, error) {
-	return nil, errors.New("fusionstorage-dtree not support snapshot feature")
+	return nil, errors.New("fusionstorage-dtree does not support snapshot feature")
 }
 
 // DeleteSnapshot used to delete snapshot
 func (p *FusionStorageDTreePlugin) DeleteSnapshot(ctx context.Context, s string, s2 string) error {
-	return errors.New("fusionstorage-dtree not support snapshot feature")
+	return errors.New("fusionstorage-dtree does not support snapshot feature")
 }
 
 // DeleteDTreeVolume used to delete pacific dtree volume

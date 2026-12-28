@@ -698,7 +698,7 @@ func (p *AttachmentManager) getTargetFCProperties(ctx context.Context, parameter
 	}
 
 	if len(tgtWWNs) == 0 {
-		msg := fmt.Sprintf("There is no alaivable target wwn of host initiators %v in storage.", fcInitiators)
+		msg := fmt.Sprintf("There is no available target wwn of host initiators %v in storage.", fcInitiators)
 		log.AddContext(ctx).Errorln(msg)
 		return nil, errors.New(msg)
 	}

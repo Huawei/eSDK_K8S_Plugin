@@ -56,7 +56,7 @@ func (cli *RestClient) GetAccountIdByName(ctx context.Context, accountName strin
 	}
 	accountId, exist := respData["id"].(string)
 	if !exist || accountId == "" {
-		return "", fmt.Errorf("get account name by id response data dose not have accountId")
+		return "", fmt.Errorf("get account name by id response data does not have accountId")
 	}
 
 	return accountId, nil
@@ -232,7 +232,7 @@ func (cli *RestClient) GetNFSServiceSetting(ctx context.Context) (map[string]boo
 	if err != nil {
 		// Pacific 8.1.0/8.1.1 does not have this interface, ignore this error.
 		if strings.Contains(err.Error(), "invalid character '<' looking for beginning of value") {
-			log.AddContext(ctx).Debugln("Backend dose not have interface: /api/v2/nas_protocol/nfs_service_config")
+			log.AddContext(ctx).Debugln("Backend does not have interface: /api/v2/nas_protocol/nfs_service_config")
 			return setting, nil
 		}
 

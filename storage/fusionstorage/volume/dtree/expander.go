@@ -99,7 +99,7 @@ func (e *Expander) ExpandDTree() error {
 		return err
 	}
 	if quota == nil || quota.Id == "" {
-		return fmt.Errorf("create quota for pacifc dTree: %s failed, quota id is empty or quota is nil",
+		return fmt.Errorf("create quota for pacific dTree: %s failed, quota id is empty or quota is nil",
 			dTree.Id)
 	}
 

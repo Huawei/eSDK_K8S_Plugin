@@ -143,7 +143,7 @@ func (p *FusionStorageNasPlugin) UpdateBackendCapabilities(ctx context.Context) 
 // CreateSnapshot used to create snapshot
 func (p *FusionStorageNasPlugin) CreateSnapshot(ctx context.Context, lunName string, snapshotName string,
 	parameters map[string]interface{}) (map[string]interface{}, error) {
-	return nil, fmt.Errorf("fusionstorage-nas not support snapshot feature")
+	return nil, fmt.Errorf("fusionstorage-nas does not support snapshot feature")
 }
 
 // DeleteSnapshot used to delete snapshot

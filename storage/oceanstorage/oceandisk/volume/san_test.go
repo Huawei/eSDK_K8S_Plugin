@@ -190,7 +190,7 @@ func TestSAN_expandLocalNamespace_poolNotExist(t *testing.T) {
 		"localParentName": localParentName,
 	}
 	taskResult := map[string]interface{}{}
-	wantErr := fmt.Errorf("storage pool: [%s] dose not exist", localParentName)
+	wantErr := fmt.Errorf("storage pool: [%s] does not exist", localParentName)
 
 	// mock
 	m := gomonkey.NewPatches()

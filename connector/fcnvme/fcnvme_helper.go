@@ -270,7 +270,7 @@ func parseFCNVMeInfo(ctx context.Context, connectionProperties map[string]interf
 
 	con.portWWNList, exist = connectionProperties["portWWNList"].([]PortWWNPair)
 	if !exist {
-		return con, utils.Errorln(ctx, "key tgtWWNs does not exist in connectionProperties")
+		return con, utils.Errorln(ctx, "key portWWNList does not exist in connectionProperties")
 	}
 
 	return con, err

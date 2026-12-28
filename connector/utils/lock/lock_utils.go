@@ -167,7 +167,7 @@ func acquireSemaphore(ctx context.Context, operationType string) chan int {
 func releaseSemaphore(ctx context.Context, operationType string) {
 	semaphore, exist := semaphoreMap[operationType]
 	if !exist {
-		log.AddContext(ctx).Warningf("unsupport operation type %s", operationType)
+		log.AddContext(ctx).Warningf("unsupported operation type %s", operationType)
 	}
 	log.AddContext(ctx).Infof("Before release, available permits is %d", semaphore.AvailablePermits())
 	semaphore.Release()

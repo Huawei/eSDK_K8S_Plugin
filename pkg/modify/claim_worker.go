@@ -240,7 +240,7 @@ func (ctrl *VolumeModifyController) createContents(ctx context.Context, claim *x
 	}
 
 	if len(claimClone.Status.Contents) == 0 {
-		msg := fmt.Sprintf("storageclass %s is not associsted with any bound pvc", claim.Spec.Source.Name)
+		msg := fmt.Sprintf("storageclass %s is not associated with any bound pvc", claim.Spec.Source.Name)
 		ctrl.eventRecorder.Event(claim, corev1.EventTypeNormal, CreateFailedReason, msg)
 		log.AddContext(ctx).Infof("%s", msg)
 	}
@@ -503,7 +503,7 @@ func (ctrl *VolumeModifyController) getRefContentsFromLister(ctx context.Context
 	claimName string) ([]*xuanwuv1.VolumeModifyContent, error) {
 	allContents, err := ctrl.contentLister.List(labels.Everything())
 	if err != nil {
-		return nil, fmt.Errorf("failed to get reference contents of cliam from lister, error: %w", err)
+		return nil, fmt.Errorf("failed to get reference contents of claim from lister, error: %w", err)
 	}
 
 	var contentsOfClaim []*xuanwuv1.VolumeModifyContent
@@ -700,7 +700,7 @@ func checkHyperMetro(value string, _ map[string]string) error {
 	if value == "true" {
 		return nil
 	}
-	return fmt.Errorf("check spec failed: paramter hyperMetro can only be set to 'true'")
+	return fmt.Errorf("check spec failed: parameter hyperMetro can only be set to 'true'")
 }
 
 func checkMetroPairSyncSpeed(value string, params map[string]string) error {
@@ -711,12 +711,12 @@ func checkMetroPairSyncSpeed(value string, params map[string]string) error {
 
 	speed, err := strconv.Atoi(value)
 	if err != nil {
-		return fmt.Errorf("check spec failed: paramter metroPairSyncSpeed can only be an integer")
+		return fmt.Errorf("check spec failed: parameter metroPairSyncSpeed can only be an integer")
 	}
 
 	if speed < client.MetroPairSyncSpeedLow || speed > client.MetroPairSyncSpeedHighest {
 		return fmt.Errorf(
-			"check spec failed: paramter metroPairSyncSpeed must be between %d and %d, but got [%d]",
+			"check spec failed: parameter metroPairSyncSpeed must be between %d and %d, but got [%d]",
 			client.MetroPairSyncSpeedLow, client.MetroPairSyncSpeedHighest, speed)
 	}
 

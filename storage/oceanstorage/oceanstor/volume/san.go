@@ -1740,12 +1740,12 @@ func (p *SAN) createSANSnapshot(ctx context.Context, lunId, snapshotName string,
 	if enable {
 		_, err = p.createHyperMetroSnap(ctx, lunId, snapshotName)
 		if err != nil {
-			return fmt.Errorf("excute create hyper metro snapshot task error: %w", err)
+			return fmt.Errorf("execute create hyper metro snapshot task error: %w", err)
 		}
 	} else {
 		err = p.executeCreateSnapshotTask(ctx, lunId, snapshotName)
 		if err != nil {
-			return fmt.Errorf("excute create snapshot task error: %w", err)
+			return fmt.Errorf("execute create snapshot task error: %w", err)
 		}
 	}
 
