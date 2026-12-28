@@ -304,7 +304,7 @@ func stageForBlock(ctx context.Context, parameters map[string]interface{}) error
 func chmodFsPermission(ctx context.Context, parameters map[string]interface{}) error {
 	fsPermission, exist := parameters["fsPermission"].(string)
 	if !exist || fsPermission == "" {
-		log.AddContext(ctx).Infoln("global mount directory permission dose not need to be modified")
+		log.AddContext(ctx).Infoln("global mount directory permission does not need to be modified")
 		return nil
 	}
 

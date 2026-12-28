@@ -193,7 +193,7 @@ func (ctrl *VolumeModifyController) callVolumeModify(ctx context.Context,
 		content.Name, request)
 	response, err := ctrl.modifyClient.ModifyVolume(ctx, request)
 	if err != nil {
-		msg := fmt.Sprintf("call modify volume insterface error: %v", err)
+		msg := fmt.Sprintf("call modify volume interface error: %v", err)
 		ctrl.eventRecorder.Event(content, corev1.EventTypeWarning, CreateFailedReason, msg)
 		return nil, errors.New(msg)
 	}

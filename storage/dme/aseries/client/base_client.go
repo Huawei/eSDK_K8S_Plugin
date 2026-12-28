@@ -285,7 +285,7 @@ func (cli *BaseClient) SetSystemInfo(ctx context.Context, sn string) error {
 func (cli *BaseClient) doLogin(ctx context.Context, authInfo *pkgUtils.BackendAuthInfo) error {
 	data, err := cli.getRequestParams(authInfo)
 	if err != nil {
-		return fmt.Errorf("get reuqest failed while login, error : %v", err)
+		return fmt.Errorf("get request failed while login, error : %v", err)
 	}
 
 	for _, url := range cli.urls {

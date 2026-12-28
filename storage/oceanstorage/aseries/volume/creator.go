@@ -434,7 +434,7 @@ func (c *Creator) createQos() error {
 
 	qosParams, err := smartx.ExtractQoSParameters(c.ctx, c.params.Qos)
 	if err != nil {
-		return fmt.Errorf("extarct qos parameter %s failed, err: %w", c.params.Qos, err)
+		return fmt.Errorf("extract qos parameter %s failed, err: %w", c.params.Qos, err)
 	}
 
 	formatedQos, err := smartx.ConvertQoSParametersValueToInt(qosParams)

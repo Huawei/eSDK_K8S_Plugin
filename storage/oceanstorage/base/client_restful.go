@@ -312,7 +312,7 @@ func (cli *RestClient) Login(ctx context.Context) error {
 
 	data, err := cli.getRequestParams(ctx, cli.BackendID)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("get reuqest failed while login, error : %v", err))
+		return pkgUtils.Errorln(ctx, fmt.Sprintf("get request failed while login, error : %v", err))
 	}
 
 	cli.DeviceId, cli.Token = "", ""

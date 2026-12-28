@@ -362,8 +362,8 @@ func TestOceanstorASeriesDtreePlugin_DeleteVolume(t *testing.T) {
 
 	// assert
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "not implement, use DeleteDTreeVolume instead")
-	assert.Equal(t, errors.New("not implement, use DeleteDTreeVolume instead"), err)
+	assert.Contains(t, err.Error(), "not implemented, use DeleteDTreeVolume instead")
+	assert.Equal(t, errors.New("not implemented, use DeleteDTreeVolume instead"), err)
 }
 
 // TestOceanstorASeriesDtreePlugin_DeleteDTreeVolume_Success tests successful DTree deletion
@@ -418,7 +418,7 @@ func TestOceanstorASeriesDtreePlugin_ExpandVolume(t *testing.T) {
 	// assert
 	assert.False(t, result)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "not implement, use ExpandDTreeVolume instead")
+	assert.Contains(t, err.Error(), "not implemented, use ExpandDTreeVolume instead")
 }
 
 // TestOceanstorASeriesDtreePlugin_ExpandDTreeVolume_Success tests successful DTree expansion

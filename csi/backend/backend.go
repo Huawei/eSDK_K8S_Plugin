@@ -821,8 +821,8 @@ func FilterByCapability(ctx context.Context, parameters map[string]interface{}, 
 		value, _ := parameters[key].(string)
 		candidatePools, err = filter(ctx, value, candidatePools)
 		if err != nil {
-			msg := fmt.Sprintf("Filter pool by capability failed, filter field: [%s], fileter function: [%s], "+
-				"paramters: [%v], error: [%v].",
+			msg := fmt.Sprintf("Filter pool by capability failed, filter field: [%s], filter function: [%s], "+
+				"parameters: [%v], error: [%v].",
 				value, runtime.FuncForPC(reflect.ValueOf(filter).Pointer()).Name(), parameters, err)
 			return nil, errors.New(msg)
 		}

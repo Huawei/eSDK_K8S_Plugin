@@ -53,7 +53,7 @@ func (k *KubeClient) GetVolumeAttrsByVolumeId(volumeId string) ([]map[string]str
 func (k *KubeClient) GetDTreeParentNameByVolumeId(volumeId string) (string, error) {
 	volumeAttrs, err := k.GetVolumeAttrsByVolumeId(volumeId)
 	if err != nil {
-		return "", fmt.Errorf("failed to get volume atrributes by volume id %q: %v", volumeId, err)
+		return "", fmt.Errorf("failed to get volume attributes by volume id %q: %v", volumeId, err)
 	}
 
 	if len(volumeAttrs) == 0 {

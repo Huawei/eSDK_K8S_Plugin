@@ -370,7 +370,7 @@ func getVolumeNameFromPVNameOrParameters(pvName string, parameters map[string]an
 
 	var volumeName strings.Builder
 	if err := tpl.Execute(&volumeName, metadata); err != nil {
-		return "", fmt.Errorf("failed to excute template: %w", err)
+		return "", fmt.Errorf("failed to execute template: %w", err)
 	}
 
 	return volumeName.String(), nil

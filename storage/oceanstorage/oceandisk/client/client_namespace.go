@@ -571,7 +571,7 @@ func (cli *OceandiskClient) GetHostNamespaceId(ctx context.Context, hostID, name
 			hostNamespaceID, ok := associateData["hostNamespaceID"]
 			if !ok {
 				return "", fmt.Errorf("hostNamesapceID field is not exist "+
-					"in unmarshaled associateData of host %s, namepsace %s", hostID, namespaceID)
+					"in unmarshaled associateData of host %s, namespace %s", hostID, namespaceID)
 			}
 			hostNamespaceIdFloat, ok := hostNamespaceID.(float64)
 			if ok {
