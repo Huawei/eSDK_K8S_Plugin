@@ -2,9 +2,8 @@ name: CI Create Release
 
 on:
   push:
-    # Sequence of patterns matched against refs/tags
     tags:
-      - 'v*' # Push events to matching v*, i.e. v1.0, v20.15.1
+      - 'v*'
 
 jobs:
   release:
@@ -12,20 +11,24 @@ jobs:
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
+
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.1'
+
       - name: Get Version
         id: branch-names
         uses: tj-actions/branch-names@v8
         with:
           strip_tag_prefix: v
+
       - name: Login Repo
         env:
           SWR_UNAME: ${{ secrets.SWR_UNAME }}
           SWR_PASSWORD: ${{ secrets.SWR_PASSWORD }}
         run: |
           docker login -u "$SWR_UNAME" -p "$SWR_PASSWORD" swr.cn-north-4.myhuaweicloud.com
+
       - name: Build_X86
         run: |
           chmod +x ./build.sh && ./build.sh ${{ steps.branch-names.outputs.tag }} X86
@@ -37,6 +40,7 @@ jobs:
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-amd
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-amd
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-amd
+
       - name: Build_ARM
         run: |
           chmod +x ./build.sh && ./build.sh ${{ steps.branch-names.outputs.tag }} ARM
@@ -48,6 +52,7 @@ jobs:
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-arm
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-arm
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-arm
+
       - name: Build_PPC64LE
         run: |
           chmod +x ./build.sh && ./build.sh ${{ steps.branch-names.outputs.tag }} PPC64LE
@@ -59,31 +64,58 @@ jobs:
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-ppc64le
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-ppc64le
           docker push swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-ppc64le
-      - name: Create Manifest
-        run: |
-          docker manifest create --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}-amd swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}-arm swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}-ppc64le
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}-amd --os linux --arch amd64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}-arm --os linux --arch arm64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}-ppc64le --os linux --arch ppc64le
-          docker manifest push --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi:${{ steps.branch-names.outputs.tag }}
-          
-          docker manifest create --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-amd swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-arm swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-ppc64le
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-amd --os linux --arch amd64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-arm --os linux --arch arm64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}-ppc64le --os linux --arch ppc64le
-          docker manifest push --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-controller:${{ steps.branch-names.outputs.tag }}
-          
-          docker manifest create --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-amd swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-arm swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-ppc64le
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-amd --os linux --arch amd64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-arm --os linux --arch arm64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}-ppc64le --os linux --arch ppc64le
-          docker manifest push --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/storage-backend-sidecar:${{ steps.branch-names.outputs.tag }}
 
-          docker manifest create --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-amd swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-arm swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-ppc64le
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-amd --os linux --arch amd64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-arm --os linux --arch arm64
-          docker manifest annotate swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }} swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}-ppc64le --os linux --arch ppc64le
-          docker manifest push --insecure swr.cn-north-4.myhuaweicloud.com/huawei-css/huawei-csi-extender:${{ steps.branch-names.outputs.tag }}
+      - name: Pre-check remote manifests
+        run: |
+          TAG=${{ steps.branch-names.outputs.tag }}
+          REPO_BASE=swr.cn-north-4.myhuaweicloud.com/huawei-css
+          for img in \
+            ${REPO_BASE}/huawei-csi:${TAG}-amd \
+            ${REPO_BASE}/huawei-csi:${TAG}-arm \
+            ${REPO_BASE}/huawei-csi:${TAG}-ppc64le \
+            ${REPO_BASE}/storage-backend-controller:${TAG}-amd \
+            ${REPO_BASE}/storage-backend-controller:${TAG}-arm \
+            ${REPO_BASE}/storage-backend-controller:${TAG}-ppc64le \
+            ${REPO_BASE}/storage-backend-sidecar:${TAG}-amd \
+            ${REPO_BASE}/storage-backend-sidecar:${TAG}-arm \
+            ${REPO_BASE}/storage-backend-sidecar:${TAG}-ppc64le \
+            ${REPO_BASE}/huawei-csi-extender:${TAG}-amd \
+            ${REPO_BASE}/huawei-csi-extender:${TAG}-arm \
+            ${REPO_BASE}/huawei-csi-extender:${TAG}-ppc64le
+          do
+            echo "Checking $img ..."
+            docker manifest inspect "$img" >/dev/null
+          done
+
+      - name: Create Manifest List via buildx imagetools
+        run: |
+          TAG=${{ steps.branch-names.outputs.tag }}
+          REPO_BASE=swr.cn-north-4.myhuaweicloud.com/huawei-css
+
+          docker buildx imagetools create \
+            -t ${REPO_BASE}/huawei-csi:${TAG} \
+            ${REPO_BASE}/huawei-csi:${TAG}-amd \
+            ${REPO_BASE}/huawei-csi:${TAG}-arm \
+            ${REPO_BASE}/huawei-csi:${TAG}-ppc64le
+
+          docker buildx imagetools create \
+            -t ${REPO_BASE}/storage-backend-controller:${TAG} \
+            ${REPO_BASE}/storage-backend-controller:${TAG}-amd \
+            ${REPO_BASE}/storage-backend-controller:${TAG}-arm \
+            ${REPO_BASE}/storage-backend-controller:${TAG}-ppc64le
+
+          docker buildx imagetools create \
+            -t ${REPO_BASE}/storage-backend-sidecar:${TAG} \
+            ${REPO_BASE}/storage-backend-sidecar:${TAG}-amd \
+            ${REPO_BASE}/storage-backend-sidecar:${TAG}-arm \
+            ${REPO_BASE}/storage-backend-sidecar:${TAG}-ppc64le
+
+          docker buildx imagetools create \
+            -t ${REPO_BASE}/huawei-csi-extender:${TAG} \
+            ${REPO_BASE}/huawei-csi-extender:${TAG}-amd \
+            ${REPO_BASE}/huawei-csi-extender:${TAG}-arm \
+            ${REPO_BASE}/huawei-csi-extender:${TAG}-ppc64le
+
       - name: Create Release and Upload Release Asset
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
