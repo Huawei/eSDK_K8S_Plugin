@@ -26,7 +26,7 @@ import (
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/kubernetes-csi/csi-lib-utils/accessmodes"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 
@@ -42,7 +42,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/utils"
 )
 
-func TestCreateVolume_OceanstorDTree_FullFeaturesSuccess(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_FullFeaturesSuccess(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDtreeDataWithSuccess()
 	ctx := context.Background()
@@ -68,11 +68,11 @@ func TestCreateVolume_OceanstorDTree_FullFeaturesSuccess(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorDTree_SuccessWithScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_SuccessWithScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDtreeDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}-{{ .PVCName }}"
@@ -107,11 +107,11 @@ func TestCreateVolume_OceanstorDTree_SuccessWithScVolumeName(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorDTree_FailedWithInvalidScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_FailedWithInvalidScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDtreeDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}"
@@ -131,11 +131,11 @@ func TestCreateVolume_OceanstorDTree_FailedWithInvalidScVolumeName(t *testing.T)
 	_, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.ErrorContains(t, err,
+	assert.ErrorContains(t, err,
 		"{{.PVCNamespace}} or {{.PVCName}} must be configured in the volumeName parameter at the same time")
 }
 
-func TestCreateVolume_OceanstorDTreeV5_SuccessWithScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTreeV5_SuccessWithScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDtreeDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}-{{ .PVCName }}"
@@ -169,11 +169,11 @@ func TestCreateVolume_OceanstorDTreeV5_SuccessWithScVolumeName(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorDTree_FailedWithInvalidCapacity(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_FailedWithInvalidCapacity(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDTreeDataWithInvalidCapacity()
 	ctx := context.Background()
@@ -191,11 +191,11 @@ func TestCreateVolume_OceanstorDTree_FailedWithInvalidCapacity(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err, "not multiple of 512")
-	require.Nil(t, resp)
+	assert.ErrorContains(t, err, "not multiple of 512")
+	assert.Nil(t, resp)
 }
 
-func TestCreateVolume_OceanstorDTree_FailedWithEmptyParentName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_FailedWithEmptyParentName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDTreeDataWithEmptyParentName()
 	ctx := context.Background()
@@ -213,11 +213,11 @@ func TestCreateVolume_OceanstorDTree_FailedWithEmptyParentName(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err, "no found any available dtree backend for volume")
-	require.Nil(t, resp)
+	assert.ErrorContains(t, err, "no found any available dtree backend for volume")
+	assert.Nil(t, resp)
 }
 
-func TestCreateVolume_OceanstorDTree_FailedWithDifferentParentName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_FailedWithDifferentParentName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDTreeDataWithDifferentParentName()
 	ctx := context.Background()
@@ -235,13 +235,13 @@ func TestCreateVolume_OceanstorDTree_FailedWithDifferentParentName(t *testing.T)
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err,
+	assert.ErrorContains(t, err,
 		fmt.Sprintf("parentname %q in StorageClass is not equal to %q in backend", data.ScParentName,
 			data.BackendParentName))
-	require.Nil(t, resp)
+	assert.Nil(t, resp)
 }
 
-func TestCreateVolume_OceanstorDTree_AdvancedOptionsUnmarshalFailed(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorDTree_AdvancedOptionsUnmarshalFailed(t *testing.T) {
 	// arrange
 	data := fakeOceanstorDtreeDataWithSuccess()
 	data.AdvancedOptions = `{"CAPACITYTHRESHOLD": 90`
@@ -261,7 +261,7 @@ func TestCreateVolume_OceanstorDTree_AdvancedOptionsUnmarshalFailed(t *testing.T
 	_, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err, "failed to unmarshal advancedOptions")
+	assert.ErrorContains(t, err, "failed to unmarshal advancedOptions")
 }
 
 func fakeOceanstorDTreeDataWithDifferentParentName() *oceanstorDTree {
@@ -509,7 +509,7 @@ func (dtree *oceanstorDTree) expectedCreateDTreeParams(t *testing.T) map[string]
 	if dtree.AdvancedOptions != "" {
 		advancedOptions := make(map[string]any)
 		err := json.Unmarshal([]byte(dtree.AdvancedOptions), &advancedOptions)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		params = pkgUtils.CombineMap(params, advancedOptions)
 	}
 	return params

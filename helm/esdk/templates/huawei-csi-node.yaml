@@ -161,6 +161,7 @@ spec:
             - "--connector-threads={{ .Values.csiDriver.connectorThreads }}"
             - "--volume-use-multipath={{ .Values.csiDriver.volumeUseMultipath }}"
             - "--all-path-online={{ default false .Values.csiDriver.allPathOnline }}"
+            - "--device-ready-timeout={{ default "3s" .Values.csiDriver.deviceReadyTimeout }}"
             - "--enable-volume-modify={{ .Values.controller.csiExtender.volumeModify.enabled | default false}}"
             - "--kubelet-volume-devices-dir-name=/{{ default "volumeDevices" .Values.node.kubeletVolumeDevicesDirName }}/"
             {{ if .Values.csiDriver.volumeUseMultipath }}

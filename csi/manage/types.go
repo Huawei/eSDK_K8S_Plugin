@@ -49,6 +49,7 @@ type ControllerPublishInfo struct {
 	PortWWNList        []fcnvme.PortWWNPair `json:"portWWNList"`
 	VolumeUseMultiPath bool                 `json:"volumeUseMultiPath"`
 	MultiPathType      string               `json:"multiPathType"`
+	Protocol           string               `json:"protocol"`
 }
 
 // DTreePublishInfo records dtree parent name and pass by ControllerPublishVolume

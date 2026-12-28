@@ -24,7 +24,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
@@ -36,7 +36,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestDeleteVolume_OceanstorNas_Success(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorNas_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDeleteSuccess()
@@ -64,11 +64,11 @@ func TestDeleteVolume_OceanstorNas_Success(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestDeleteVolume_OceanstorNas_FsNotExist(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorNas_FsNotExist(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDeleteSuccess()
@@ -90,11 +90,11 @@ func TestDeleteVolume_OceanstorNas_FsNotExist(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestDeleteVolume_OceanstorNas_SnapshotExists(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorNas_SnapshotExists(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDeleteSuccess()
@@ -117,10 +117,10 @@ func TestDeleteVolume_OceanstorNas_SnapshotExists(t *testing.T) {
 	_, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.Error(t, err)
+	assert.Error(t, err)
 }
 
-func TestDeleteVolume_OceanstorNas_ShareNotExist(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorNas_ShareNotExist(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDeleteSuccess()
@@ -146,11 +146,11 @@ func TestDeleteVolume_OceanstorNas_ShareNotExist(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestDeleteVolume_OceanstorNas_LogicPortFailover(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorNas_LogicPortFailover(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDeleteSuccess()
@@ -172,10 +172,10 @@ func TestDeleteVolume_OceanstorNas_LogicPortFailover(t *testing.T) {
 	_, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.Error(t, err)
+	assert.Error(t, err)
 }
 
-func TestDeleteVolume_OceanstorNas_GetFileSystemFailed(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorNas_GetFileSystemFailed(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDeleteSuccess()
@@ -197,7 +197,7 @@ func TestDeleteVolume_OceanstorNas_GetFileSystemFailed(t *testing.T) {
 	_, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.Error(t, err)
+	assert.Error(t, err)
 }
 
 func fakeOceanstorNasDeleteSuccess() *oceanstorNasDelete {

@@ -92,6 +92,7 @@ func compareConnectorOptions(envCfg *config.AppConfig) error {
 		allPathOnline:        false,
 		execCommandTimeout:   0,
 		enableRoCEConnect:    true,
+		deviceReadyTimeout:   defaultDeviceReadyTimeout,
 	}
 
 	if !reflect.DeepEqual(expectConnectorOptions, actuallyConnectorOptions) {

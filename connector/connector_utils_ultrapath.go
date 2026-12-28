@@ -57,17 +57,17 @@ func runUpCommand(ctx context.Context, upType, format string, args ...interface{
 
 // GetUltraPathInfoByLunWWN to get the ultraPath info by using the lun wwn
 func GetUltraPathInfoByLunWWN(ctx context.Context, upType, targetLunWWN string) (string, error) {
-	return runUpCommand(ctx, upType, "show vlun | grep -w %s", targetLunWWN)
+	return runUpCommand(ctx, upType, "show vlun type=all | grep -w %s", targetLunWWN)
 }
 
 // GetUltraPathInfoByDevName to get the ultraPath info by using the device Name
 func GetUltraPathInfoByDevName(ctx context.Context, upType, devName string) (string, error) {
-	return runUpCommand(ctx, upType, "show vlun | grep -w %s", devName)
+	return runUpCommand(ctx, upType, "show vlun type=all | grep -w %s", devName)
 }
 
 // GetUltraPathDetailsByvLunID to get the ultraPath detail info by using vLun Id
 func GetUltraPathDetailsByvLunID(ctx context.Context, upType, vLunID string) (string, error) {
-	output, err := runUpCommand(ctx, upType, "show vlun id=%s", vLunID)
+	output, err := runUpCommand(ctx, upType, "show vlun id=%s type=all", vLunID)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +81,7 @@ func GetUltraPathDetailsByvLunID(ctx context.Context, upType, vLunID string) (st
 
 // GetUltraPathDetailsByPath to get the ultraPath detail info by using device path
 func GetUltraPathDetailsByPath(ctx context.Context, upType, device string) (string, error) {
-	output, err := runUpCommand(ctx, upType, "show vlun disk=%s", device)
+	output, err := runUpCommand(ctx, upType, "show vlun disk=%s type=all", device)
 	if err != nil {
 		return "", err
 	}
@@ -118,12 +118,18 @@ func GetDiskPathAndCheckStatus(ctx context.Context, upType, lunWWN string) (stri
 
 // GetDiskNameByWWN to get the device name based on the LUN WWN
 func GetDiskNameByWWN(ctx context.Context, upType, lunWWN string) (string, error) {
-	output, err := runUpCommand(ctx, upType, "show vlun | grep %s", lunWWN)
+	output, err := runUpCommand(ctx, upType, "show vlun type=all | grep %s", lunWWN)
 	if err != nil {
 		return "", utils.Errorf(ctx, "failed to execute runUpCommand. error:%v output:%s", err, output)
 	}
 
-	arr := strings.Fields(output)
+	if strings.TrimSpace(output) == "" {
+		return "", utils.Errorf(ctx, "failed to find the LUN in UltraPath. lunwwn=%s output:%s",
+			lunWWN, output)
+	}
+
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	arr := strings.Fields(lines[0])
 	const deviceColumn = 1
 	if len(arr) < deviceColumn+1 {
 		return "", utils.Errorf(ctx, "failed to find the LUN in UltraPath. lunwwn=%s output:%s",
@@ -134,7 +140,7 @@ func GetDiskNameByWWN(ctx context.Context, upType, lunWWN string) (string, error
 }
 
 func getDiskStatusByName(ctx context.Context, upType, diskName string) (string, error) {
-	output, err := runUpCommand(ctx, upType, "show vlun disk=%s", diskName)
+	output, err := runUpCommand(ctx, upType, "show vlun disk=%s type=all", diskName)
 	if err != nil {
 		return "", utils.Errorf(ctx, "failed to execute runUpCommand. error:%v output:%s", err, output)
 	}
@@ -172,7 +178,7 @@ func VerifyDeviceAvailableOfUltraPath(ctx context.Context, upType, diskName stri
 
 // GetLunWWNByDevName used to get device lun wwn by device name
 func GetLunWWNByDevName(ctx context.Context, upType, dev string) (string, error) {
-	output, err := runUpCommand(ctx, upType, "show vlun disk=%s | grep WWN", dev)
+	output, err := runUpCommand(ctx, upType, "show vlun disk=%s type=all | grep WWN", dev)
 	if err != nil {
 		return "", err
 	}
@@ -187,7 +193,7 @@ func GetLunWWNByDevName(ctx context.Context, upType, dev string) (string, error)
 
 // GetDevNameByLunWWN used to get device name by lun wwn
 var GetDevNameByLunWWN = func(ctx context.Context, upType, lunWWN string) (string, error) {
-	output, err := runUpCommand(ctx, upType, "show vlun | grep -w %s", lunWWN)
+	output, err := runUpCommand(ctx, upType, "show vlun type=all | grep -w %s", lunWWN)
 	if err != nil {
 		return "", err
 	}

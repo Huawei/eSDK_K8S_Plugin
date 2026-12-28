@@ -18,6 +18,7 @@ package nvme
 
 import (
 	"context"
+	"io/fs"
 	"io/ioutil"
 	"os"
 	"path/filepath"
@@ -289,4 +290,218 @@ func TestConnector_DisConnectVolume_NonMultipath(t *testing.T) {
 	// assert
 	assert.NoError(t, err)
 
+}
+
+const (
+	testNVMeCtlDir       = "/sys/class/nvme-fabrics/ctl"
+	testNVMeSubsystemDir = "/sys/class/nvme-subsystem"
+)
+
+// fakeNVMeDirEntry implements os.DirEntry for the mocked sysfs directories.
+type fakeNVMeDirEntry string
+
+func (e fakeNVMeDirEntry) Name() string               { return string(e) }
+func (e fakeNVMeDirEntry) IsDir() bool                { return true }
+func (e fakeNVMeDirEntry) Type() fs.FileMode          { return fs.ModeDir }
+func (e fakeNVMeDirEntry) Info() (fs.FileInfo, error) { return nil, nil }
+
+func fakeNVMeDirEntries(names []string) []os.DirEntry {
+	entries := make([]os.DirEntry, 0, len(names))
+	for _, n := range names {
+		entries = append(entries, fakeNVMeDirEntry(n))
+	}
+	return entries
+}
+
+// nvmeSysfsFiles returns the sysfs attribute files of controller nvme0 in subsystem nvme-subsys0.
+func nvmeSysfsFiles(transport, state, address, nqn string) map[string]string {
+	ctl := filepath.Join(testNVMeCtlDir, "nvme0")
+	return map[string]string{
+		filepath.Join(ctl, "transport"):                                  transport + "\n",
+		filepath.Join(ctl, "state"):                                      state + "\n",
+		filepath.Join(ctl, "address"):                                    address + "\n",
+		filepath.Join(ctl, "subsysnqn"):                                  nqn + "\n",
+		filepath.Join(testNVMeSubsystemDir, "nvme-subsys0", "subsysnqn"): nqn + "\n",
+	}
+}
+
+func mockSysfsReadFile(files map[string]string) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		if v, ok := files[name]; ok {
+			return []byte(v), nil
+		}
+		return nil, os.ErrNotExist
+	}
+}
+
+// TestConnector_ConnectVolume_AlreadyConnected_SkipsDiscover verifies that when the portal is
+// already connected the NQN is reused from the sysfs snapshot, so nvme discover/connect are not
+// executed, and the device is still found.
+func TestConnector_ConnectVolume_AlreadyConnected_SkipsDiscover(t *testing.T) {
+	// arrange
+	mockConn := &Connector{}
+	params := map[string]interface{}{
+		"tgtLunGuid":         "guid1",
+		"tgtPortals":         []string{"127.0.0.1"},
+		"protocol":           constants.ProtocolTCPNVMe,
+		"volumeUseMultiPath": false,
+		"multiPathType":      "none",
+	}
+	files := nvmeSysfsFiles("tcp", "live", "traddr=127.0.0.1,trsvcid=4420", "domain:sign")
+	filterLogCalls := 0
+
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(lock.SyncLock, nil).
+		ApplyFuncReturn(lock.SyncUnlock, nil).
+		ApplyFuncReturn(utils.PathExist, true, nil).
+		ApplyFuncReturn(ioutil.ReadFile, []byte("guid1"), nil).
+		ApplyFuncReturn(connector.VerifySingleDevice, nil).
+		ApplyFuncReturn(time.Sleep).
+		ApplyFunc(os.ReadDir, func(name string) ([]os.DirEntry, error) {
+			switch name {
+			case testNVMeCtlDir:
+				return fakeNVMeDirEntries([]string{"nvme0"}), nil
+			case testNVMeSubsystemDir:
+				return fakeNVMeDirEntries([]string{"nvme-subsys0"}), nil
+			}
+			return nil, os.ErrNotExist
+		}).
+		ApplyFunc(os.ReadFile, mockSysfsReadFile(files)).
+		ApplyFunc(utils.ExecShellCmdFilterLog, func(ctx context.Context, format string,
+			args ...interface{}) (string, error) {
+			filterLogCalls++
+			return "", nil
+		}).
+		ApplyFuncSeq(utils.ExecShellCmd, []gomonkey.OutputCell{
+			{Values: gomonkey.Params{"", nil}},        // ping
+			{Values: gomonkey.Params{"", nil}},        // nvme ns-rescan
+			{Values: gomonkey.Params{"nvme0n1", nil}}, // ls <path> | grep nvme
+		})
+
+	// act
+	disk, err := mockConn.ConnectVolume(context.Background(), params)
+
+	// assert
+	assert.NoError(t, err)
+	assert.Equal(t, "/dev/nvme0n1", disk)
+	assert.Equal(t, 0, filterLogCalls, "already-connected portal must not run nvme discover/connect")
+}
+
+// TestConnector_ConnectVolume_NotConnected_DiscoversConnectsAndRefreshes verifies that a
+// not-connected portal is discovered and connected, then the snapshot is refreshed so the new
+// controller is found and scanned.
+func TestConnector_ConnectVolume_NotConnected_DiscoversConnectsAndRefreshes(t *testing.T) {
+	// arrange
+	mockConn := &Connector{}
+	params := map[string]interface{}{
+		"tgtLunGuid":         "guid1",
+		"tgtPortals":         []string{"127.0.0.1"},
+		"protocol":           constants.ProtocolTCPNVMe,
+		"volumeUseMultiPath": false,
+		"multiPathType":      "none",
+	}
+	files := nvmeSysfsFiles("tcp", "live", "traddr=127.0.0.1,trsvcid=4420", "domain:sign")
+	ctlReads := 0
+
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(lock.SyncLock, nil).
+		ApplyFuncReturn(lock.SyncUnlock, nil).
+		ApplyFuncReturn(utils.PathExist, true, nil).
+		ApplyFuncReturn(ioutil.ReadFile, []byte("guid1"), nil).
+		ApplyFuncReturn(connector.VerifySingleDevice, nil).
+		ApplyFuncReturn(time.Sleep).
+		ApplyFunc(os.ReadDir, func(name string) ([]os.DirEntry, error) {
+			switch name {
+			case testNVMeCtlDir:
+				ctlReads++
+				if ctlReads == 1 {
+					return fakeNVMeDirEntries(nil), nil
+				}
+				return fakeNVMeDirEntries([]string{"nvme0"}), nil
+			case testNVMeSubsystemDir:
+				return fakeNVMeDirEntries([]string{"nvme-subsys0"}), nil
+			}
+			return nil, os.ErrNotExist
+		}).
+		ApplyFunc(os.ReadFile, mockSysfsReadFile(files)).
+		ApplyFuncSeq(utils.ExecShellCmdFilterLog, []gomonkey.OutputCell{
+			{Values: gomonkey.Params{`
+=====Discovery Log Entry 0======
+trtype:  tcp
+subnqn:  domain:sign
+traddr:  127.0.0.1`, nil}}, // nvme discover
+			{Values: gomonkey.Params{"", nil}}, // nvme connect
+		}).
+		ApplyFuncSeq(utils.ExecShellCmd, []gomonkey.OutputCell{
+			{Values: gomonkey.Params{"", nil}},        // ping
+			{Values: gomonkey.Params{"", nil}},        // nvme ns-rescan
+			{Values: gomonkey.Params{"nvme0n1", nil}}, // ls <path> | grep nvme
+		})
+
+	// act
+	disk, err := mockConn.ConnectVolume(context.Background(), params)
+
+	// assert
+	assert.NoError(t, err)
+	assert.Equal(t, "/dev/nvme0n1", disk)
+	assert.Equal(t, 2, ctlReads, "initial snapshot + one refresh after connect")
+}
+
+// TestConnector_ConnectVolume_EmptyDevicePort_RetriesOnceThenFails verifies that when the
+// controller never appears, the scan loop refreshes the snapshot only once and then stops instead
+// of holding the connection semaphore for the full retry window.
+func TestConnector_ConnectVolume_EmptyDevicePort_RetriesOnceThenFails(t *testing.T) {
+	// arrange
+	mockConn := &Connector{}
+	params := map[string]interface{}{
+		"tgtLunGuid":         "guid1",
+		"tgtPortals":         []string{"127.0.0.1"},
+		"protocol":           constants.ProtocolTCPNVMe,
+		"volumeUseMultiPath": false,
+		"multiPathType":      "none",
+	}
+	ctlReads := 0
+
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(lock.SyncLock, nil).
+		ApplyFuncReturn(lock.SyncUnlock, nil).
+		ApplyFuncReturn(utils.PathExist, true, nil).
+		ApplyFuncReturn(ioutil.ReadFile, []byte("guid1"), nil).
+		ApplyFuncReturn(connector.VerifySingleDevice, nil).
+		ApplyFuncReturn(time.Sleep).
+		ApplyFunc(os.ReadDir, func(name string) ([]os.DirEntry, error) {
+			switch name {
+			case testNVMeCtlDir:
+				ctlReads++
+				return fakeNVMeDirEntries(nil), nil
+			case testNVMeSubsystemDir:
+				return fakeNVMeDirEntries(nil), nil
+			}
+			return nil, os.ErrNotExist
+		}).
+		ApplyFunc(os.ReadFile, func(name string) ([]byte, error) {
+			return nil, os.ErrNotExist
+		}).
+		ApplyFuncSeq(utils.ExecShellCmdFilterLog, []gomonkey.OutputCell{
+			{Values: gomonkey.Params{`
+=====Discovery Log Entry 0======
+trtype:  tcp
+subnqn:  domain:sign
+traddr:  127.0.0.1`, nil}}, // nvme discover
+			{Values: gomonkey.Params{"", nil}}, // nvme connect
+		}).
+		ApplyFuncSeq(utils.ExecShellCmd, []gomonkey.OutputCell{
+			{Values: gomonkey.Params{"", nil}}, // ping
+		})
+
+	// act
+	disk, err := mockConn.ConnectVolume(context.Background(), params)
+
+	// assert
+	assert.ErrorContains(t, err, connector.VolumeNotFound)
+	assert.Empty(t, disk)
+	assert.Equal(t, 2, ctlReads, "initial snapshot + exactly one refresh")
 }

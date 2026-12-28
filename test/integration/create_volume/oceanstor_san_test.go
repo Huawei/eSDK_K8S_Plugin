@@ -24,7 +24,7 @@ import (
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/kubernetes-csi/csi-lib-utils/accessmodes"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 
@@ -38,7 +38,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/utils"
 )
 
-func TestCreateVolume_OceanstorSan_FullFeaturesSuccess(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorSan_FullFeaturesSuccess(t *testing.T) {
 	// arrange
 	data := fakeOceanstorSanDataWithSuccess()
 	ctx := context.Background()
@@ -61,11 +61,11 @@ func TestCreateVolume_OceanstorSan_FullFeaturesSuccess(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorSan_SuccessWithScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorSan_SuccessWithScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorSanDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}-{{ .PVCName }}"
@@ -97,8 +97,8 @@ func TestCreateVolume_OceanstorSan_SuccessWithScVolumeName(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
 func fakeOceanstorSanDataWithSuccess() *oceanstorSan {

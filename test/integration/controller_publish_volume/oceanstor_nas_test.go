@@ -23,7 +23,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/connector/host"
@@ -36,7 +36,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestControllerPublishVolume_OceanstorNas_Success(t *testing.T) {
+func Test_MST_ControllerPublishVolume_OceanstorNas_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasData()
@@ -52,10 +52,10 @@ func TestControllerPublishVolume_OceanstorNas_Success(t *testing.T) {
 	_, err := csiServer.ControllerPublishVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
+	assert.NoError(t, err)
 }
 
-func TestControllerPublishVolume_OceanstorNas_NfsAutoAuthClient(t *testing.T) {
+func Test_MST_ControllerPublishVolume_OceanstorNas_NfsAutoAuthClient(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorNasDataNfsAutoAuthClient()
@@ -78,7 +78,7 @@ func TestControllerPublishVolume_OceanstorNas_NfsAutoAuthClient(t *testing.T) {
 	_, err := csiServer.ControllerPublishVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
+	assert.NoError(t, err)
 }
 
 func fakeOceanstorNasData() *oceanstorNas {

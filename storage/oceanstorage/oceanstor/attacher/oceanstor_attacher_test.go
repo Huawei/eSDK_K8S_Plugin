@@ -53,6 +53,7 @@ func TestOceanStorAttacher_ControllerAttach_Success(t *testing.T) {
 	wantRes := map[string]interface{}{
 		"tgtPortals": []string{"127.0.0.1"},
 		"tgtLunGuid": "guid1",
+		"protocol":   constants.ProtocolRoceNVMe,
 	}
 
 	// mock

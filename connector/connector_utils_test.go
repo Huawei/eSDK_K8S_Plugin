@@ -25,6 +25,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,8 +33,14 @@ import (
 	"github.com/prashantv/gostub"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils"
 )
+
+// NOTE: Several tests below patch package-level funcs (openDevice via gomonkey)
+// and vars (ReadDevice via direct assignment) and the global config's
+// DeviceReadyTimeout without a mutex. This is NOT safe under t.Parallel().
+// Do not add t.Parallel() to any test in this file that patches these globals.
 
 func TestGetDevice(t *testing.T) {
 	const (
@@ -861,14 +868,273 @@ func TestResizeBlock_NVMeNativeControllerDevice(t *testing.T) {
 }
 
 func TestClearUnavailableDevice_ConnectFail_DeleteError_LogsWarningWithRequestID(t *testing.T) {
-	// mock
-	patches := gomonkey.ApplyFuncReturn(CheckConnectSuccess, false).
+	// Arrange — device is ready but CheckConnectSuccess fails and DeleteSDDev errors.
+
+	// Mock — openDevice succeeds so waitForDeviceReady returns true, reaching the
+	// CheckConnectSuccess branch. DeviceReadyTimeout defaults to 0 in tests (flags
+	// not parsed); set non-zero so the retry loop actually calls openDevice.
+	patches := gomonkey.ApplyFuncReturn(openDevice, 42, nil).
+		ApplyFuncReturn(CheckConnectSuccess, false).
 		ApplyFuncReturn(DeleteSDDev, errors.New("delete error"))
 	defer patches.Reset()
 
-	// action
+	originalTimeout := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 100 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = originalTimeout }()
+
+	// Act
 	result := ClearUnavailableDevice(context.Background(), "sdc", "wwn.test")
 
-	// assert
+	// Assert
 	assert.Equal(t, "", result)
+}
+
+func TestClearUnavailableDevice_DeviceNotReady_Deletes(t *testing.T) {
+	// Arrange — device stays ENXIO, waitForDeviceReady times out.
+
+	// Mock
+	patches := gomonkey.ApplyFuncReturn(openDevice, -1, syscall.ENXIO).
+		ApplyFuncReturn(DeleteSDDev, nil)
+	defer patches.Reset()
+
+	original := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 5 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = original }()
+
+	// Act
+	result := ClearUnavailableDevice(context.Background(), "sdc", "wwn.test")
+
+	// Assert
+	assert.Equal(t, "", result)
+}
+
+func TestClearUnavailableDevice_DeviceReadyAfterRetry_Success(t *testing.T) {
+	// Arrange — ENXIO twice then ready; CheckConnectSuccess returns true.
+
+	// Mock
+	callCount := 0
+	patches := gomonkey.ApplyFunc(openDevice,
+		func(devPath string) (int, error) {
+			callCount++
+			if callCount <= 2 {
+				return -1, syscall.ENXIO
+			}
+			return 42, nil
+		}).ApplyFuncReturn(CheckConnectSuccess, true)
+	defer patches.Reset()
+
+	original := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 500 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = original }()
+
+	// Act
+	result := ClearUnavailableDevice(context.Background(), "sdc", "wwn.test")
+
+	// Assert
+	assert.Equal(t, "sdc", result)
+	assert.Equal(t, 3, callCount)
+}
+
+func TestWaitForDeviceReady_ImmediatelyReady(t *testing.T) {
+	// Arrange — device is immediately openable.
+
+	// Mock — DeviceReadyTimeout defaults to 0 in UT (flags never parsed); set a
+	// non-zero budget so the retry loop actually executes.
+	patches := gomonkey.ApplyFuncReturn(openDevice, 42, nil)
+	defer patches.Reset()
+
+	timeoutOriginal := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 100 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = timeoutOriginal }()
+
+	// Act
+	got := waitForDeviceReady(context.Background(), "sda")
+
+	// Assert
+	assert.True(t, got)
+}
+
+func TestWaitForDeviceReady_ENXIOThenReady(t *testing.T) {
+	// Arrange — openDevice returns ENXIO twice, then succeeds.
+
+	// Mock — DeviceReadyTimeout defaults to 0 in UT (flags never parsed); set a
+	// non-zero budget so the retry loop actually executes. Needs to cover
+	// 2 poll intervals (2 x 100ms = 200ms) for the 3rd open to be reached.
+	callCount := 0
+	patches := gomonkey.ApplyFunc(openDevice,
+		func(devPath string) (int, error) {
+			callCount++
+			if callCount <= 2 {
+				return -1, syscall.ENXIO
+			}
+			return 42, nil
+		})
+	defer patches.Reset()
+
+	timeoutOriginal := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 500 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = timeoutOriginal }()
+
+	// Act
+	got := waitForDeviceReady(context.Background(), "sda")
+
+	// Assert
+	assert.True(t, got)
+	assert.Equal(t, 3, callCount)
+}
+
+func TestWaitForDeviceReady_ENXIOTimeout(t *testing.T) {
+	// Arrange — openDevice always returns ENXIO.
+
+	// Mock — patch DeviceReadyTimeout to 5ms so the test finishes quickly.
+	patches := gomonkey.ApplyFuncReturn(openDevice, -1, syscall.ENXIO)
+	defer patches.Reset()
+
+	timeoutOriginal := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 5 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = timeoutOriginal }()
+
+	// Act
+	got := waitForDeviceReady(context.Background(), "sda")
+
+	// Assert
+	assert.False(t, got)
+}
+
+func TestWaitForDeviceReady_NonENXIOError(t *testing.T) {
+	// Arrange — EACCES is not ENXIO, but any error should retry until timeout.
+
+	// Mock
+	patches := gomonkey.ApplyFuncReturn(openDevice, -1, syscall.EACCES)
+	defer patches.Reset()
+
+	timeoutOriginal := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 5 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = timeoutOriginal }()
+
+	// Act
+	got := waitForDeviceReady(context.Background(), "sda")
+
+	// Assert
+	assert.False(t, got)
+}
+
+func TestVerifySingleDevice_DeviceNotReady_ReturnsErrCode(t *testing.T) {
+	// Arrange — device stays ENXIO, waitForDeviceReady times out. ReadDevice is
+	// NOT patched; if it were called it would fail on the non-existent device
+	// and return a different error, failing the assertion. The device param uses
+	// the full "/dev/sda" path to match the production call convention
+	// (iSCSI/FC/NVMe/local all pass fmt.Sprintf("/dev/%s", name)).
+
+	// Mock
+	patches := gomonkey.ApplyFuncReturn(openDevice, -1, syscall.ENXIO)
+	defer patches.Reset()
+
+	originalTimeout := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 5 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = originalTimeout }()
+
+	fCalled := false
+	f := func(_ context.Context, _ string) error {
+		fCalled = true
+		return nil
+	}
+
+	// Act
+	err := VerifySingleDevice(context.Background(), "/dev/sda", "wwn.test", "VolumeNotFound", f)
+
+	// Assert
+	assert.Equal(t, "VolumeNotFound", err.Error())
+	assert.False(t, fCalled, "f should not be called on ENXIO timeout")
+}
+
+func TestVerifySingleDevice_DeviceReadyAfterRetry_Success(t *testing.T) {
+	// Arrange — ENXIO once then ready; ReadDevice and IsDeviceAvailable succeed.
+
+	// Mock
+	callCount := 0
+	patches := gomonkey.ApplyFunc(openDevice,
+		func(devPath string) (int, error) {
+			callCount++
+			if callCount == 1 {
+				return -1, syscall.ENXIO
+			}
+			return 42, nil
+		}).ApplyFuncReturn(IsDeviceAvailable, true, nil)
+	defer patches.Reset()
+
+	originalRead := ReadDevice
+	ReadDevice = func(_ context.Context, dev string) ([]byte, error) {
+		return make([]byte, halfMiDataLength), nil
+	}
+	defer func() { ReadDevice = originalRead }()
+
+	originalTimeout := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 300 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = originalTimeout }()
+
+	// Act
+	err := VerifySingleDevice(context.Background(), "/dev/sda", "wwn.test", "VolumeNotFound",
+		func(_ context.Context, _ string) error { return nil })
+
+	// Assert
+	assert.NoError(t, err)
+	assert.Equal(t, 2, callCount)
+}
+
+func TestVerifySingleDevice_ReadFail_ReturnsError(t *testing.T) {
+	// Arrange — device ready, but ReadDevice fails.
+
+	// Mock
+	patches := gomonkey.ApplyFuncReturn(openDevice, 42, nil)
+	defer patches.Reset()
+
+	originalRead := ReadDevice
+	ReadDevice = func(_ context.Context, dev string) ([]byte, error) {
+		return nil, errors.New("read error")
+	}
+	defer func() { ReadDevice = originalRead }()
+
+	originalTimeout := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 100 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = originalTimeout }()
+
+	// Act
+	err := VerifySingleDevice(context.Background(), "/dev/sda", "wwn.test", "VolumeNotFound",
+		func(_ context.Context, _ string) error { return nil })
+
+	// Assert
+	assert.Equal(t, "read error", err.Error())
+}
+
+func TestVerifySingleDevice_NotAvailable_CallsF(t *testing.T) {
+	// Arrange — device ready, ReadDevice succeeds, but device not available.
+
+	// Mock
+	patches := gomonkey.ApplyFuncReturn(openDevice, 42, nil).
+		ApplyFuncReturn(IsDeviceAvailable, false, nil)
+	defer patches.Reset()
+
+	originalRead := ReadDevice
+	ReadDevice = func(_ context.Context, dev string) ([]byte, error) {
+		return make([]byte, halfMiDataLength), nil
+	}
+	defer func() { ReadDevice = originalRead }()
+
+	originalTimeout := app.GetGlobalConfig().DeviceReadyTimeout
+	app.GetGlobalConfig().DeviceReadyTimeout = 100 * time.Millisecond
+	defer func() { app.GetGlobalConfig().DeviceReadyTimeout = originalTimeout }()
+
+	fCalled := false
+	f := func(_ context.Context, _ string) error {
+		fCalled = true
+		return nil
+	}
+
+	// Act
+	err := VerifySingleDevice(context.Background(), "/dev/sda", "wwn.test", "VolumeNotFound", f)
+
+	// Assert
+	assert.Equal(t, "VolumeNotFound", err.Error())
+	assert.True(t, fCalled, "f should be called when device is not available")
 }

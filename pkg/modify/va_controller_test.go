@@ -279,6 +279,12 @@ func TestVAController_handleVA_ScanError(t *testing.T) {
 		},
 	}
 
+	// mock
+	stopCh := make(chan struct{})
+	informerFactory.Start(stopCh)
+	_, err = kubeClient.StorageV1().VolumeAttachments().Create(context.Background(), va, metav1.CreateOptions{})
+	assert.NoError(t, err)
+	require.True(t, cache.WaitForCacheSync(stopCh, vaInformer.Informer().HasSynced))
 	scanErr := fmt.Errorf("scan volume failed")
 	mock := gomonkey.NewPatches().ApplyFuncReturn(filepath.Glob, []string{"path1"}, nil).
 		ApplyMethodReturn(&scanner.ISCSIScanner{}, "Scan", scanErr)
@@ -290,6 +296,7 @@ func TestVAController_handleVA_ScanError(t *testing.T) {
 	// assert
 	assert.NotNil(t, err)
 	assert.ErrorContains(t, err, "scan volume failed")
+	close(stopCh)
 }
 
 func TestVAController_handleVA_PublishInfoNotFound(t *testing.T) {
@@ -318,10 +325,18 @@ func TestVAController_handleVA_PublishInfoNotFound(t *testing.T) {
 		},
 	}
 
+	// mock
+	stopCh := make(chan struct{})
+	informerFactory.Start(stopCh)
+	_, err := kubeClient.StorageV1().VolumeAttachments().Create(context.Background(), va, metav1.CreateOptions{})
+	assert.NoError(t, err)
+	require.True(t, cache.WaitForCacheSync(stopCh, vaInformer.Informer().HasSynced))
+
 	// act
-	err := ctrl.handleVA(context.Background(), va)
+	err = ctrl.handleVA(context.Background(), va)
 
 	// assert
 	assert.NotNil(t, err)
 	assert.ErrorContains(t, err, "publishInfo not found")
+	close(stopCh)
 }

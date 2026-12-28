@@ -24,7 +24,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app/config"
@@ -55,7 +55,7 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-func TestControllerGetVolume_EmptyVolumeId(t *testing.T) {
+func Test_MST_ControllerGetVolume_EmptyVolumeId(t *testing.T) {
 	if csiServer == nil {
 		kubeClient := &k8sutils.KubeClient{}
 		csiServer = driver.NewServer(constants.DefaultDriverName, constants.ProviderVersion, kubeClient, "node1")
@@ -66,6 +66,6 @@ func TestControllerGetVolume_EmptyVolumeId(t *testing.T) {
 
 	_, err := csiServer.ControllerGetVolume(ctx, req)
 
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "no volume ID provided")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "no volume ID provided")
 }

@@ -139,7 +139,6 @@ func TestSAN_CreateHyperMetroSnapshot_Succeed(t *testing.T) {
 		cli.EXPECT().GetLunSnapshotByName(ctx, snapshotName).Return(snap, nil).Times(2)
 		cli.EXPECT().CreateLunSnapshot(ctx, snapshotName, "mock-lun-ID").Return(
 			map[string]interface{}{"ID": "1", "USERCAPACITY": "2"}, nil)
-		cli.EXPECT().ActivateLunSnapshot(ctx, "1").Return(nil)
 		parameters := map[string]interface{}{}
 
 		// action
@@ -464,8 +463,65 @@ func TestSAN_DeleteSnapshot_WithHyperMetro_Success(t *testing.T) {
 	// mock
 	cli.EXPECT().GetLunSnapshotByName(ctx, snapshotName).Return(snapshot, nil)
 	metroCli.EXPECT().GetLunSnapshotByName(ctx, snapshotName).Return(remoteSnapshot, nil)
-	metroCli.EXPECT().DeactivateLunSnapshot(ctx, remoteSnapshotId).Return(nil)
 	metroCli.EXPECT().DeleteLunSnapshot(ctx, remoteSnapshotId).Return(nil)
+	cli.EXPECT().DeleteLunSnapshot(ctx, snapshotId).Return(nil)
+
+	// action
+	err := san.DeleteSnapshot(ctx, snapshotName)
+	// assert
+	assert.NoError(t, err)
+}
+
+func TestSAN_CreateSnapshot_V5_Activate(t *testing.T) {
+	// arrange
+	ctx := context.Background()
+	mockCtrl := gomock.NewController(t)
+	defer mockCtrl.Finish()
+	cli := mock_client.NewMockOceanstorClientInterface(mockCtrl)
+	san := NewSAN(cli, nil, nil, constants.OceanStorV5)
+	lunName := "mock-lunName"
+	snapshotName := "mock-snapshotName"
+	lun := map[string]interface{}{"ID": "mock-lun-ID"}
+	snap := map[string]interface{}{
+		"RUNNINGSTATUS": "43",
+		"USERCAPACITY":  "1000",
+		"TIMESTAMP":     "123",
+		"PARENTID":      "123",
+	}
+
+	// mock
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(time.Sleep)
+
+	cli.EXPECT().GetLunByName(ctx, lunName).Return(lun, nil)
+	cli.EXPECT().GetLunSnapshotByName(ctx, snapshotName).Return(nil, nil).Times(1)
+	cli.EXPECT().GetLunSnapshotByName(ctx, snapshotName).Return(snap, nil).Times(2)
+	cli.EXPECT().CreateLunSnapshot(ctx, snapshotName, "mock-lun-ID").Return(
+		map[string]interface{}{"ID": "1", "USERCAPACITY": "2"}, nil)
+	cli.EXPECT().ActivateLunSnapshot(ctx, "1").Return(nil)
+	parameters := map[string]interface{}{}
+
+	// action
+	_, err := san.CreateSnapshot(ctx, lunName, snapshotName, parameters)
+	// assert
+	assert.NoError(t, err)
+}
+
+func TestSAN_DeleteSnapshot_V5_Deactivate(t *testing.T) {
+	// arrange
+	ctx := context.Background()
+	mockCtrl := gomock.NewController(t)
+	defer mockCtrl.Finish()
+	cli := mock_client.NewMockOceanstorClientInterface(mockCtrl)
+	san := NewSAN(cli, nil, nil, constants.OceanStorV5)
+
+	snapshotName := "mock-snapshotName"
+	snapshotId := "mock-snapshot-ID"
+	snapshot := map[string]interface{}{"ID": snapshotId}
+
+	// mock
+	cli.EXPECT().GetLunSnapshotByName(ctx, snapshotName).Return(snapshot, nil)
 	cli.EXPECT().DeactivateLunSnapshot(ctx, snapshotId).Return(nil)
 	cli.EXPECT().DeleteLunSnapshot(ctx, snapshotId).Return(nil)
 

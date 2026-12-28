@@ -477,6 +477,9 @@ func (p *VolumeAttacher) ControllerAttach(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
+	if lun == nil {
+		return nil, fmt.Errorf("lun %s not exist", lunName)
+	}
 
 	if p.protocol == "iscsi" {
 		mappingInfo, err = p.iSCSIControllerAttach(ctx, lun, parameters)

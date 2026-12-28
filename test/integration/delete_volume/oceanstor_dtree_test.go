@@ -24,7 +24,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
@@ -36,7 +36,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestDeleteVolume_OceanstorDTree_Success(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorDTree_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorDtreeSuccess()
@@ -63,11 +63,11 @@ func TestDeleteVolume_OceanstorDTree_Success(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestDeleteVolume_OceanstorDTree_GetDTreeParentNameFailed(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorDTree_GetDTreeParentNameFailed(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorDtreeSuccess()
@@ -87,10 +87,10 @@ func TestDeleteVolume_OceanstorDTree_GetDTreeParentNameFailed(t *testing.T) {
 	_, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.Error(t, err)
+	assert.Error(t, err)
 }
 
-func TestDeleteVolume_OceanstorDTree_ParentFsNotExist(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorDTree_ParentFsNotExist(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorDtreeSuccess()
@@ -112,11 +112,11 @@ func TestDeleteVolume_OceanstorDTree_ParentFsNotExist(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestDeleteVolume_OceanstorDTree_DTreeNotExist(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorDTree_DTreeNotExist(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorDtreeSuccess()
@@ -140,11 +140,11 @@ func TestDeleteVolume_OceanstorDTree_DTreeNotExist(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestDeleteVolume_OceanstorDTree_ShareNotExist(t *testing.T) {
+func Test_MST_DeleteVolume_OceanstorDTree_ShareNotExist(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorDtreeSuccess()
@@ -170,8 +170,8 @@ func TestDeleteVolume_OceanstorDTree_ShareNotExist(t *testing.T) {
 	resp, err := csiServer.DeleteVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
 func fakeOceanstorDtreeSuccess() *oceanstorDTree {

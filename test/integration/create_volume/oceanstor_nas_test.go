@@ -26,7 +26,7 @@ import (
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/kubernetes-csi/csi-lib-utils/accessmodes"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 
@@ -42,7 +42,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/utils"
 )
 
-func TestCreateVolume_OceanstorNas_FullFeaturesSuccess(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorNas_FullFeaturesSuccess(t *testing.T) {
 	// arrange
 	data := fakeOceanstorNasDataWithSuccess()
 	ctx := context.Background()
@@ -71,11 +71,11 @@ func TestCreateVolume_OceanstorNas_FullFeaturesSuccess(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorNas_SuccessWithScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorNas_SuccessWithScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorNasDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}-{{ .PVCName }}"
@@ -113,11 +113,11 @@ func TestCreateVolume_OceanstorNas_SuccessWithScVolumeName(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorNasV5_SuccessWithScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorNasV5_SuccessWithScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorNasDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}-{{ .PVCName }}"
@@ -154,11 +154,11 @@ func TestCreateVolume_OceanstorNasV5_SuccessWithScVolumeName(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_OceanstorNas_FailedWithInvalidScVolumeName(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorNas_FailedWithInvalidScVolumeName(t *testing.T) {
 	// arrange
 	data := fakeOceanstorNasDataWithSuccess()
 	data.ScVolumeName = "prefix-{{ .PVCNamespace }}"
@@ -181,11 +181,11 @@ func TestCreateVolume_OceanstorNas_FailedWithInvalidScVolumeName(t *testing.T) {
 	_, err := csiServer.CreateVolume(ctx, createVolumeReq)
 
 	// assert
-	require.ErrorContains(t, err,
+	assert.ErrorContains(t, err,
 		"{{.PVCNamespace}} or {{.PVCName}} must be configured in the volumeName parameter at the same time")
 }
 
-func TestCreateVolume_OceanstorNas_UnmarshalAdvancedOptionsFailed(t *testing.T) {
+func Test_MST_CreateVolume_OceanstorNas_UnmarshalAdvancedOptionsFailed(t *testing.T) {
 	// arrange
 	data := fakeOceanstorNasDataWithSuccess()
 	data.AdvancedOptions = `{"CAPACITYTHRESHOLD": 90`
@@ -209,7 +209,7 @@ func TestCreateVolume_OceanstorNas_UnmarshalAdvancedOptionsFailed(t *testing.T) 
 	_, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err, "failed to unmarshal advancedOptions")
+	assert.ErrorContains(t, err, "failed to unmarshal advancedOptions")
 }
 
 func fakeOceanstorNasDataWithSuccess() *oceanstorNas {
@@ -424,7 +424,7 @@ func (data *oceanstorNas) expectedCreateFsParams(t *testing.T) map[string]any {
 	if data.AdvancedOptions != "" {
 		advancedOptions := make(map[string]any)
 		err := json.Unmarshal([]byte(data.AdvancedOptions), &advancedOptions)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		params = pkgUtils.CombineMap(params, advancedOptions)
 	}
 	return params

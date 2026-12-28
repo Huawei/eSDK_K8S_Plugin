@@ -18,12 +18,10 @@ package volume
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/constants"
-	pkgUtils "github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/utils"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/storage/fusionstorage/client"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/storage/fusionstorage/smartx"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils"
@@ -57,8 +55,7 @@ func (p *SAN) getQoS(ctx context.Context, params map[string]interface{}) error {
 	if v, exist := params["qos"].(string); exist && v != "" {
 		qos, err := smartx.VerifyQos(ctx, v)
 		if err != nil {
-			log.AddContext(ctx).Errorf("Verify qos %s error: %v", v, err)
-			return err
+			return fmt.Errorf("verify qos %s error: %w", v, err)
 		}
 		params["qos"] = qos
 	}
@@ -69,20 +66,24 @@ func (p *SAN) getQoS(ctx context.Context, params map[string]interface{}) error {
 func (p *SAN) preCreate(ctx context.Context, params map[string]interface{}) error {
 	name, ok := params["name"].(string)
 	if !ok {
-		return pkgUtils.Errorf(ctx, "convert sanName to string failed, data: %v", name)
+		return fmt.Errorf("convert sanName to string failed, data: %v", name)
 	}
 	params["name"] = utils.GetFusionStorageLunName(name)
 
 	if v, exist := params["storagepool"].(string); exist {
 		pool, err := p.cli.GetPoolByName(ctx, v)
 		if err != nil {
-			return err
+			return fmt.Errorf("get storage pool %s error: %w", v, err)
 		}
 		if pool == nil {
-			return fmt.Errorf("Storage pool %s doesn't exist", v)
+			return fmt.Errorf("storage pool %s doesn't exist", v)
 		}
 
-		params["poolId"] = int64(pool["poolId"].(float64))
+		poolId, ok := utils.GetValue[float64](pool, "poolId")
+		if !ok {
+			return fmt.Errorf("storage pool %s doesn't contain valid poolId: [%v]", v, pool["poolId"])
+		}
+		params["poolId"] = int64(poolId)
 	}
 
 	if v, exist := params["sourcevolumename"].(string); exist && v != "" {
@@ -124,7 +125,7 @@ func (p *SAN) Create(ctx context.Context, params map[string]interface{}) (utils.
 func (p *SAN) prepareVolObj(ctx context.Context, params, res map[string]interface{}) (utils.Volume, error) {
 	volName, ok := params["name"].(string)
 	if !ok {
-		return nil, utils.Errorf(ctx, "expecting string for volume name, received type %T", params["name"])
+		return nil, fmt.Errorf("expecting string for volume name, received type %T", params["name"])
 	}
 
 	volObj := utils.NewVolume(volName)
@@ -142,12 +143,11 @@ func (p *SAN) createLun(ctx context.Context,
 	params, taskResult map[string]interface{}) (map[string]interface{}, error) {
 	name, ok := params["name"].(string)
 	if !ok {
-		return nil, pkgUtils.Errorf(ctx, "convert sanName to string failed, data: %v", params["name"])
+		return nil, fmt.Errorf("convert sanName to string failed, data: %v", params["name"])
 	}
 	vol, err := p.cli.GetVolumeByName(ctx, name)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get LUN %s error: %v", name, err)
-		return nil, err
+		return nil, fmt.Errorf("get LUN %s error: %w", name, err)
 	}
 
 	if vol == nil {
@@ -161,8 +161,7 @@ func (p *SAN) createLun(ctx context.Context,
 	}
 
 	if err != nil {
-		log.AddContext(ctx).Errorf("Create LUN %s error: %v", name, err)
-		return nil, err
+		return nil, fmt.Errorf("create LUN %s error: %w", name, err)
 	}
 
 	return map[string]interface{}{
@@ -173,17 +172,14 @@ func (p *SAN) createLun(ctx context.Context,
 func (p *SAN) clone(ctx context.Context, params map[string]interface{}) error {
 	cloneFrom, ok := params["clonefrom"].(string)
 	if !ok {
-		return pkgUtils.Errorf(ctx, "convert cloneFrom to string failed, data: %v", params["clonefrom"])
+		return fmt.Errorf("convert cloneFrom to string failed, data: %v", params["clonefrom"])
 	}
 	srcVol, err := p.cli.GetVolumeByName(ctx, cloneFrom)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get clone src vol %s error: %v", cloneFrom, err)
-		return err
+		return fmt.Errorf("get clone src vol %s error: %w", cloneFrom, err)
 	}
 	if srcVol == nil {
-		msg := fmt.Sprintf("Clone src vol %s does not exist", cloneFrom)
-		log.AddContext(ctx).Errorln(msg)
-		return errors.New(msg)
+		return fmt.Errorf("clone src vol %s does not exist", cloneFrom)
 	}
 
 	volCapacity, ok := params["capacity"].(int64)
@@ -191,17 +187,14 @@ func (p *SAN) clone(ctx context.Context, params map[string]interface{}) error {
 		log.AddContext(ctx).Warningf("convert volCapacity to int64 failed, data: %v", params["capacity"])
 	}
 	if volCapacity < int64(srcVol["volSize"].(float64)) {
-		msg := fmt.Sprintf("Clone vol capacity must be >= src %s", cloneFrom)
-		log.AddContext(ctx).Errorln(msg)
-		return errors.New(msg)
+		return fmt.Errorf("clone vol capacity must be >= src %s", cloneFrom)
 	}
 
 	snapshotName := fmt.Sprintf("k8s_vol_%s_snap_%d", cloneFrom, utils.RandomInt(snapshotRandBase))
 
 	err = p.cli.CreateSnapshot(ctx, snapshotName, cloneFrom)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Create snapshot %s error: %v", snapshotName, err)
-		return err
+		return fmt.Errorf("create snapshot %s error: %w", snapshotName, err)
 	}
 
 	defer func() {
@@ -210,12 +203,11 @@ func (p *SAN) clone(ctx context.Context, params map[string]interface{}) error {
 
 	volName, ok := params["name"].(string)
 	if !ok {
-		return pkgUtils.Errorf(ctx, "convert volName to string failed, data: %v", params["name"])
+		return fmt.Errorf("convert volName to string failed, data: %v", params["name"])
 	}
 	err = p.cli.CreateVolumeFromSnapshot(ctx, volName, volCapacity, snapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Create volume %s from %s error: %v", volName, snapshotName, err)
-		return err
+		return fmt.Errorf("create volume %s from %s error: %w", volName, snapshotName, err)
 	}
 
 	return nil
@@ -224,17 +216,14 @@ func (p *SAN) clone(ctx context.Context, params map[string]interface{}) error {
 func (p *SAN) createFromSnapshot(ctx context.Context, params map[string]interface{}) error {
 	srcSnapshotName, ok := params["fromSnapshot"].(string)
 	if !ok {
-		return pkgUtils.Errorf(ctx, "convert srcSnapshotName to string failed, data: %v", params["fromSnapshot"])
+		return fmt.Errorf("convert srcSnapshotName to string failed, data: %v", params["fromSnapshot"])
 	}
 	srcSnapshot, err := p.cli.GetSnapshotByName(ctx, srcSnapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get clone src snapshot %s error: %v", srcSnapshotName, err)
-		return err
+		return fmt.Errorf("get clone src snapshot %s error: %w", srcSnapshotName, err)
 	}
 	if srcSnapshot == nil {
-		msg := fmt.Sprintf("Src snapshot %s does not exist", srcSnapshotName)
-		log.AddContext(ctx).Errorln(msg)
-		return errors.New(msg)
+		return fmt.Errorf("src snapshot %s does not exist", srcSnapshotName)
 	}
 
 	volCapacity, ok := params["capacity"].(int64)
@@ -242,19 +231,16 @@ func (p *SAN) createFromSnapshot(ctx context.Context, params map[string]interfac
 		log.AddContext(ctx).Warningf("convert volCapacity to int64 failed, data: %v", params["capacity"])
 	}
 	if volCapacity < int64(srcSnapshot["snapshotSize"].(float64)) {
-		msg := fmt.Sprintf("Clone vol capacity must be >= src snapshot %s", srcSnapshotName)
-		log.AddContext(ctx).Errorln(msg)
-		return errors.New(msg)
+		return fmt.Errorf("clone vol capacity must be >= src snapshot %s", srcSnapshotName)
 	}
 
 	volName, ok := params["name"].(string)
 	if !ok {
-		return pkgUtils.Errorf(ctx, "convert volName to string failed, data: %v", params["name"])
+		return fmt.Errorf("convert volName to string failed, data: %v", params["name"])
 	}
 	err = p.cli.CreateVolumeFromSnapshot(ctx, volName, volCapacity, srcSnapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Clone snapshot %s to %s error: %v", srcSnapshotName, volName, err)
-		return err
+		return fmt.Errorf("clone snapshot %s to %s error: %w", srcSnapshotName, volName, err)
 	}
 
 	return nil
@@ -279,7 +265,7 @@ func (p *SAN) createQoS(ctx context.Context, params, taskResult map[string]inter
 
 	volName, ok := taskResult["volumeName"].(string)
 	if !ok {
-		return nil, pkgUtils.Errorf(ctx, "convert volName to string failed, data: %v", taskResult["volumeName"])
+		return nil, fmt.Errorf("convert volName to string failed, data: %v", taskResult["volumeName"])
 	}
 	qosName, err := p.cli.GetQoSNameByVolume(ctx, volName)
 	if err != nil {
@@ -290,8 +276,7 @@ func (p *SAN) createQoS(ctx context.Context, params, taskResult map[string]inter
 		smartQos := smartx.NewQoS(p.cli)
 		qosName, err = smartQos.AddQoS(ctx, volName, qos)
 		if err != nil {
-			log.AddContext(ctx).Errorf("Create qos %v for lun %s error: %v", qos, volName, err)
-			return nil, err
+			return nil, fmt.Errorf("create qos %v for lun %s error: %w", qos, volName, err)
 		}
 	}
 
@@ -304,8 +289,7 @@ func (p *SAN) createQoS(ctx context.Context, params, taskResult map[string]inter
 func (p *SAN) Query(ctx context.Context, name string) (utils.Volume, error) {
 	vol, err := p.cli.GetVolumeByName(ctx, name)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get volume by name %s error: %v", name, err)
-		return nil, err
+		return nil, fmt.Errorf("get volume by name %s error: %w", name, err)
 	}
 
 	if vol == nil {
@@ -327,8 +311,7 @@ func (p *SAN) Query(ctx context.Context, name string) (utils.Volume, error) {
 func (p *SAN) Delete(ctx context.Context, name string) error {
 	vol, err := p.cli.GetVolumeByName(ctx, name)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get volume by name %s error: %v", name, err)
-		return err
+		return fmt.Errorf("get volume by name %s error: %w", name, err)
 	}
 	if vol == nil {
 		log.AddContext(ctx).Warningf("Volume %s doesn't exist while trying to delete it", name)
@@ -338,8 +321,7 @@ func (p *SAN) Delete(ctx context.Context, name string) error {
 	smartQos := smartx.NewQoS(p.cli)
 	err = smartQos.RemoveQoS(ctx, name)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Remove QoS of volume %s error: %v", name, err)
-		return err
+		return fmt.Errorf("remove QoS of volume %s error: %w", name, err)
 	}
 
 	return p.cli.DeleteVolume(ctx, name)
@@ -349,13 +331,10 @@ func (p *SAN) Delete(ctx context.Context, name string) error {
 func (p *SAN) Expand(ctx context.Context, name string, newSize int64) (bool, error) {
 	lun, err := p.cli.GetVolumeByName(ctx, name)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get lun by name %s error: %v", name, err)
-		return false, err
+		return false, fmt.Errorf("get lun by name %s error: %w", name, err)
 	}
 	if lun == nil {
-		msg := fmt.Sprintf("Lun %s to expand does not exist", name)
-		log.AddContext(ctx).Errorf("%s", msg)
-		return false, errors.New(msg)
+		return false, fmt.Errorf("lun %s to expand does not exist", name)
 	}
 
 	isAttached := int64(lun["volType"].(float64)) == SCSITYPE || int64(lun["volType"].(float64)) == ISCSITYPE
@@ -365,10 +344,8 @@ func (p *SAN) Expand(ctx context.Context, name string, newSize int64) (bool, err
 			name, newSize)
 		return isAttached, nil
 	} else if newSize < curSize {
-		msg := fmt.Sprintf("Lun %s newSize %d must be greater than or equal to curSize %d",
+		return false, fmt.Errorf("lun %s newSize %d must be greater than or equal to curSize %d",
 			name, newSize, curSize)
-		log.AddContext(ctx).Errorln(msg)
-		return false, errors.New(msg)
 	}
 
 	expandTask := flow.NewTaskFlow(ctx, "Expand-LUN-Volume")
@@ -390,12 +367,14 @@ func (p *SAN) preExpandCheckCapacity(ctx context.Context,
 	// check the local pool
 	localParentId, ok := params["localParentId"].(int64)
 	if !ok {
-		return nil, pkgUtils.Errorf(ctx, "convert localParentId to string failed, data: %v", params["localParentId"])
+		return nil, fmt.Errorf("convert localParentId to string failed, data: %v", params["localParentId"])
 	}
 	pool, err := p.cli.GetPoolById(ctx, localParentId)
-	if err != nil || pool == nil {
-		log.AddContext(ctx).Errorf("Get storage pool %v info error: %v", localParentId, err)
-		return nil, err
+	if err != nil {
+		return nil, fmt.Errorf("get storage pool %v info error: %w", localParentId, err)
+	}
+	if pool == nil {
+		return nil, fmt.Errorf("storage pool %v does not exist", localParentId)
 	}
 
 	return nil, nil
@@ -405,17 +384,16 @@ func (p *SAN) expandLocalLun(ctx context.Context,
 	params, taskResult map[string]interface{}) (map[string]interface{}, error) {
 	lunName, ok := params["lunName"].(string)
 	if !ok {
-		return nil, pkgUtils.Errorf(ctx, "convert lunName to string failed, data: %v", params["lunName"])
+		return nil, fmt.Errorf("convert lunName to string failed, data: %v", params["lunName"])
 	}
 	newSize, ok := params["size"].(int64)
 	if !ok {
-		return nil, pkgUtils.Errorf(ctx, "convert newSize to int64 failed, data: %v", params["size"])
+		return nil, fmt.Errorf("convert newSize to int64 failed, data: %v", params["size"])
 	}
 
 	err := p.cli.ExtendVolume(ctx, lunName, newSize)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Expand volume %s error: %v", lunName, err)
-		return nil, err
+		return nil, fmt.Errorf("expand volume %s error: %w", lunName, err)
 	}
 
 	return nil, nil
@@ -426,26 +404,20 @@ func (p *SAN) CreateSnapshot(ctx context.Context,
 	lunName, snapshotName string) (map[string]interface{}, error) {
 	lun, err := p.cli.GetVolumeByName(ctx, lunName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get lun by name %s error: %v", lunName, err)
-		return nil, err
+		return nil, fmt.Errorf("get lun by name %s error: %w", lunName, err)
 	} else if lun == nil {
-		msg := fmt.Sprintf("Create snapshot from Lun %s does not exist", lunName)
-		log.AddContext(ctx).Errorln(msg)
-		return nil, errors.New(msg)
+		return nil, fmt.Errorf("create snapshot from Lun %s does not exist", lunName)
 	}
 
 	snapshot, err := p.cli.GetSnapshotByName(ctx, snapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get lun snapshot by name %s error: %v", snapshotName, err)
-		return nil, err
+		return nil, fmt.Errorf("get lun snapshot by name %s error: %w", snapshotName, err)
 	}
 
 	if snapshot != nil {
 		if snapshot["fatherName"].(string) != lunName {
-			msg := fmt.Sprintf("Snapshot %s is already exist, but the parent LUN %s is incompatible",
+			return nil, fmt.Errorf("snapshot %s is already exist, but the parent LUN %s is incompatible",
 				snapshotName, lunName)
-			log.AddContext(ctx).Errorln(msg)
-			return nil, errors.New(msg)
 		} else {
 			snapshotSize := int64(snapshot["snapshotSize"].(float64)) * 1024 * 1024
 			return map[string]interface{}{
@@ -470,8 +442,7 @@ func (p *SAN) CreateSnapshot(ctx context.Context,
 
 	snapshot, err = p.cli.GetSnapshotByName(ctx, snapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get lun snapshot by name %s error: %v", snapshotName, err)
-		return nil, err
+		return nil, fmt.Errorf("get lun snapshot by name %s error: %w", snapshotName, err)
 	}
 
 	snapshotCreated := utils.ParseIntWithDefault(snapshot["createTime"].(string), 10, 64, 0)
@@ -487,8 +458,7 @@ func (p *SAN) CreateSnapshot(ctx context.Context,
 func (p *SAN) DeleteSnapshot(ctx context.Context, snapshotName string) error {
 	snapshot, err := p.cli.GetSnapshotByName(ctx, snapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get lun snapshot by name %s error: %v", snapshotName, err)
-		return err
+		return fmt.Errorf("get lun snapshot by name %s error: %w", snapshotName, err)
 	}
 
 	if snapshot == nil {
@@ -498,8 +468,7 @@ func (p *SAN) DeleteSnapshot(ctx context.Context, snapshotName string) error {
 
 	err = p.cli.DeleteSnapshot(ctx, snapshotName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Delete snapshot %s error: %v", snapshotName, err)
-		return err
+		return fmt.Errorf("delete snapshot %s error: %w", snapshotName, err)
 	}
 
 	return nil
@@ -517,8 +486,7 @@ func (p *SAN) createSnapshot(ctx context.Context,
 	}
 	err := p.cli.CreateSnapshot(ctx, snapshotName, lunName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Create snapshot %s for lun %s error: %v", snapshotName, lunName, err)
-		return nil, err
+		return nil, fmt.Errorf("create snapshot %s for lun %s error: %w", snapshotName, lunName, err)
 	}
 
 	return map[string]interface{}{

@@ -149,7 +149,7 @@ func verifySectorSize(ctx context.Context, volumeId string, backend *model.Backe
 	value := volumeAttrs[0][constants.DisableVerifyCapacityKey]
 	for _, volumeAttr := range volumeAttrs {
 		if value != volumeAttr[constants.DisableVerifyCapacityKey] {
-			log.AddContext(ctx).Warningf("Attrs %s in pvs with same volume ID %s is confict",
+			log.AddContext(ctx).Warningf("Attrs %s in pvs with same volume ID %s is conflict",
 				constants.DisableVerifyCapacityKey, volumeId)
 			return nil
 		}

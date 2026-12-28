@@ -269,6 +269,7 @@ func TestControllerPublishInfoReflectToMap(t *testing.T) {
 		"tgtWWNs":            []string{"mock_wwn_1"},
 		"volumeUseMultiPath": true,
 		"multiPathType":      "mock_type_1",
+		"protocol":           "",
 		"portWWNList": []fcnvme.PortWWNPair{
 			{InitiatorPortWWN: "mock_initiator_port_wwn_1", TargetPortWWN: "mock_target_port_wwn_1"},
 		},

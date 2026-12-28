@@ -20,7 +20,9 @@ package connector
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/agiledragon/gomonkey/v2"
@@ -69,14 +71,47 @@ func TestGetNVMeDevice_Version_Success(t *testing.T) {
 	assert.Equal(t, true, ok)
 }
 
-func TestIsNVMeMultipathEnabled_ReadFileError(t *testing.T) {
+func TestIsNVMeMultipathEnabled_ConfigNotExist(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 
 	// mock
 	patches := gomonkey.NewPatches()
 	defer patches.Reset()
-	patches.ApplyFuncReturn(os.ReadFile, []byte(""), errors.New("read error"))
+	patches.ApplyFuncReturn(os.Stat, os.FileInfo(nil), os.ErrNotExist)
+
+	// action
+	gotResult := IsNVMeMultipathEnabled(ctx)
+
+	// assert
+	assert.Equal(t, true, gotResult)
+}
+
+func TestIsNVMeMultipathEnabled_StatError(t *testing.T) {
+	// arrange
+	ctx := context.Background()
+
+	// mock
+	patches := gomonkey.NewPatches()
+	defer patches.Reset()
+	patches.ApplyFuncReturn(os.Stat, os.FileInfo(nil), errors.New("permission denied"))
+
+	// action
+	gotResult := IsNVMeMultipathEnabled(ctx)
+
+	// assert
+	assert.Equal(t, true, gotResult)
+}
+
+func TestIsNVMeMultipathEnabled_ReadError(t *testing.T) {
+	// arrange
+	ctx := context.Background()
+
+	// mock
+	patches := gomonkey.NewPatches()
+	defer patches.Reset()
+	patches.ApplyFuncReturn(os.Stat, os.FileInfo(nil), nil).
+		ApplyFuncReturn(os.ReadFile, []byte(""), errors.New("read error"))
 
 	// action
 	gotResult := IsNVMeMultipathEnabled(ctx)
@@ -93,7 +128,8 @@ func TestIsNVMeMultipathEnabled_MultipathDisabled(t *testing.T) {
 	// mock
 	patches := gomonkey.NewPatches()
 	defer patches.Reset()
-	patches.ApplyFuncReturn(os.ReadFile, []byte(fileData), nil)
+	patches.ApplyFuncReturn(os.Stat, os.FileInfo(nil), nil).
+		ApplyFuncReturn(os.ReadFile, []byte(fileData), nil)
 
 	// action
 	gotResult := IsNVMeMultipathEnabled(ctx)
@@ -110,7 +146,8 @@ func TestIsNVMeMultipathEnabled_MultipathEnabled(t *testing.T) {
 	// mock
 	patches := gomonkey.NewPatches()
 	defer patches.Reset()
-	patches.ApplyFuncReturn(os.ReadFile, []byte(fileData), nil)
+	patches.ApplyFuncReturn(os.Stat, os.FileInfo(nil), nil).
+		ApplyFuncReturn(os.ReadFile, []byte(fileData), nil)
 
 	// action
 	gotResult := IsNVMeMultipathEnabled(ctx)
@@ -127,7 +164,8 @@ func TestIsNVMeMultipathEnabled_MultipathEnabledWithWhitespace(t *testing.T) {
 	// mock
 	patches := gomonkey.NewPatches()
 	defer patches.Reset()
-	patches.ApplyFuncReturn(os.ReadFile, []byte(fileData), nil)
+	patches.ApplyFuncReturn(os.Stat, os.FileInfo(nil), nil).
+		ApplyFuncReturn(os.ReadFile, []byte(fileData), nil)
 
 	// action
 	gotResult := IsNVMeMultipathEnabled(ctx)
@@ -323,6 +361,247 @@ func TestCheckIsTakeOverByNVMeNative_EmptyLineInOutput(t *testing.T) {
 
 	// assert
 	assert.NoError(t, gotErr)
+}
+
+// fakeNVMeDirEntry implements os.DirEntry for the mocked sysfs directories.
+type fakeNVMeDirEntry string
+
+func (e fakeNVMeDirEntry) Name() string               { return string(e) }
+func (e fakeNVMeDirEntry) IsDir() bool                { return true }
+func (e fakeNVMeDirEntry) Type() fs.FileMode          { return fs.ModeDir }
+func (e fakeNVMeDirEntry) Info() (fs.FileInfo, error) { return nil, nil }
+
+// mockNVMeSysfs mocks the os operations used by GetNVMeSnapshot so tests never touch the host
+// filesystem: os.ReadDir returns the configured entries per directory and os.ReadFile returns the
+// configured content per file. Paths that are not configured are treated as non-existent.
+func mockNVMeSysfs(dirs map[string][]string, files map[string]string) *gomonkey.Patches {
+	p := gomonkey.NewPatches()
+	p.ApplyFunc(os.ReadDir, func(name string) ([]os.DirEntry, error) {
+		names, ok := dirs[name]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+		entries := make([]os.DirEntry, 0, len(names))
+		for _, n := range names {
+			entries = append(entries, fakeNVMeDirEntry(n))
+		}
+		return entries, nil
+	})
+	p.ApplyFunc(os.ReadFile, func(name string) ([]byte, error) {
+		value, ok := files[name]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+		return []byte(value), nil
+	})
+	return p
+}
+
+// mockNVMeFallback replaces GetSubSysInfo with a fake and returns a func reporting whether it was
+// called, so tests can verify that sysfs is preferred over "nvme list-subsys".
+func mockNVMeFallback(t *testing.T, snapshot map[string]interface{}) func() bool {
+	t.Helper()
+	called := false
+	orig := GetSubSysInfo
+	GetSubSysInfo = func(ctx context.Context) (map[string]interface{}, error) {
+		called = true
+		return snapshot, nil
+	}
+	t.Cleanup(func() { GetSubSysInfo = orig })
+	return func() bool { return called }
+}
+
+// TestGetNVMeSnapshot_FromSysfs verifies that GetNVMeSnapshot builds the snapshot from sysfs,
+// groups controllers by subsysnqn, fills the subsystem Name and skips non-controller entries.
+func TestGetNVMeSnapshot_FromSysfs(t *testing.T) {
+	// arrange
+	ctx := context.Background()
+	ctl := filepath.Join(nvmeFabricCtlDir, "nvme0")
+	p := mockNVMeSysfs(
+		map[string][]string{
+			nvmeFabricCtlDir: {"nvme0", "power", "subsystem", "uevent"},
+			nvmeSubsystemDir: {"nvme-subsys0"},
+		},
+		map[string]string{
+			filepath.Join(ctl, "transport"):                              "rdma\n",
+			filepath.Join(ctl, "state"):                                  "live\n",
+			filepath.Join(ctl, "address"):                                "traddr=10.0.0.1,trsvcid=4420\n",
+			filepath.Join(ctl, "subsysnqn"):                              "nqn-A\n",
+			filepath.Join(nvmeSubsystemDir, "nvme-subsys0", "subsysnqn"): "nqn-A\n",
+		},
+	)
+	defer p.Reset()
+	fallbackCalled := mockNVMeFallback(t, nil)
+
+	// action
+	snapshot, err := GetNVMeSnapshot(ctx)
+
+	// assert
+	assert.NoError(t, err)
+	assert.False(t, fallbackCalled(), "GetSubSysInfo must not be called when sysfs succeeds")
+	subsystems, ok := snapshot["Subsystems"].([]interface{})
+	assert.True(t, ok)
+	assert.Len(t, subsystems, 1)
+	sub, ok := subsystems[0].(map[string]interface{})
+	assert.True(t, ok)
+	assert.Equal(t, "nvme-subsys0", sub["Name"])
+	assert.Equal(t, "nqn-A", sub["NQN"])
+	paths, ok := sub["Paths"].([]interface{})
+	assert.True(t, ok)
+	assert.Len(t, paths, 1)
+	pathMap, ok := paths[0].(map[string]interface{})
+	assert.True(t, ok)
+	assert.Equal(t, "nvme0", pathMap["Name"])
+	assert.Equal(t, "rdma", pathMap["Transport"])
+	assert.Equal(t, "live", pathMap["State"])
+	assert.Equal(t, "traddr=10.0.0.1,trsvcid=4420", pathMap["Address"])
+}
+
+// TestGetNVMeSnapshot_EmptyNqnSkipped verifies that a controller with an empty subsysnqn is
+// skipped and does not trigger the fallback.
+func TestGetNVMeSnapshot_EmptyNqnSkipped(t *testing.T) {
+	// arrange
+	ctl := filepath.Join(nvmeFabricCtlDir, "nvme0")
+	p := mockNVMeSysfs(
+		map[string][]string{nvmeFabricCtlDir: {"nvme0"}},
+		map[string]string{
+			filepath.Join(ctl, "transport"): "rdma\n",
+			filepath.Join(ctl, "state"):     "live\n",
+			filepath.Join(ctl, "address"):   "traddr=10.0.0.1\n",
+			filepath.Join(ctl, "subsysnqn"): "\n",
+		},
+	)
+	defer p.Reset()
+	fallbackCalled := mockNVMeFallback(t, nil)
+
+	// action
+	snapshot, err := GetNVMeSnapshot(context.Background())
+
+	// assert
+	assert.NoError(t, err)
+	assert.False(t, fallbackCalled())
+	subsystems, ok := snapshot["Subsystems"].([]interface{})
+	assert.True(t, ok)
+	assert.Empty(t, subsystems)
+}
+
+// TestGetNVMeSnapshot_MissingAttrFallsBack verifies that a controller missing a required sysfs
+// attribute makes GetNVMeSnapshot fall back to GetSubSysInfo.
+func TestGetNVMeSnapshot_MissingAttrFallsBack(t *testing.T) {
+	// arrange
+	ctl := filepath.Join(nvmeFabricCtlDir, "nvme0")
+	p := mockNVMeSysfs(
+		map[string][]string{nvmeFabricCtlDir: {"nvme0"}},
+		map[string]string{
+			filepath.Join(ctl, "transport"): "rdma\n",
+			filepath.Join(ctl, "address"):   "traddr=10.0.0.1\n",
+			filepath.Join(ctl, "subsysnqn"): "nqn-A\n",
+			// "state" is intentionally missing.
+		},
+	)
+	defer p.Reset()
+	sentinel := map[string]interface{}{
+		"Subsystems": []interface{}{map[string]interface{}{"NQN": "nqn-fallback"}},
+	}
+	fallbackCalled := mockNVMeFallback(t, sentinel)
+
+	// action
+	snapshot, err := GetNVMeSnapshot(context.Background())
+
+	// assert
+	assert.NoError(t, err)
+	assert.True(t, fallbackCalled())
+	assert.Equal(t, sentinel, snapshot)
+}
+
+// TestGetNVMeSnapshot_CtlDirNotExistFallsBack verifies that an unreadable ctl directory makes
+// GetNVMeSnapshot fall back to GetSubSysInfo.
+func TestGetNVMeSnapshot_CtlDirNotExistFallsBack(t *testing.T) {
+	// arrange
+	p := mockNVMeSysfs(map[string][]string{}, map[string]string{})
+	defer p.Reset()
+	sentinel := map[string]interface{}{
+		"Subsystems": []interface{}{map[string]interface{}{"NQN": "nqn-fallback"}},
+	}
+	fallbackCalled := mockNVMeFallback(t, sentinel)
+
+	// action
+	snapshot, err := GetNVMeSnapshot(context.Background())
+
+	// assert
+	assert.NoError(t, err)
+	assert.True(t, fallbackCalled())
+	assert.Equal(t, sentinel, snapshot)
+}
+
+// TestGetNVMeSnapshot_UnreadableSubsystemSkipped verifies that an unreadable nvme-subsystem entry
+// is skipped instead of failing the whole snapshot, as long as the needed NQN is still resolvable.
+func TestGetNVMeSnapshot_UnreadableSubsystemSkipped(t *testing.T) {
+	// arrange
+	ctl := filepath.Join(nvmeFabricCtlDir, "nvme0")
+	p := mockNVMeSysfs(
+		map[string][]string{
+			nvmeFabricCtlDir: {"nvme0"},
+			nvmeSubsystemDir: {"nvme-subsys0", "nvme-subsys1"},
+		},
+		map[string]string{
+			filepath.Join(ctl, "transport"): "rdma\n",
+			filepath.Join(ctl, "state"):     "live\n",
+			filepath.Join(ctl, "address"):   "traddr=10.0.0.1\n",
+			filepath.Join(ctl, "subsysnqn"): "nqn-A\n",
+			// nvme-subsys0/subsysnqn is intentionally missing (concurrently removed).
+			filepath.Join(nvmeSubsystemDir, "nvme-subsys1", "subsysnqn"): "nqn-A\n",
+		},
+	)
+	defer p.Reset()
+	fallbackCalled := mockNVMeFallback(t, nil)
+
+	// action
+	snapshot, err := GetNVMeSnapshot(context.Background())
+
+	// assert
+	assert.NoError(t, err)
+	assert.False(t, fallbackCalled())
+	subsystems, ok := snapshot["Subsystems"].([]interface{})
+	assert.True(t, ok)
+	assert.Len(t, subsystems, 1)
+	sub, ok := subsystems[0].(map[string]interface{})
+	assert.True(t, ok)
+	assert.Equal(t, "nvme-subsys1", sub["Name"])
+}
+
+// TestGetNVMeSnapshot_NeededNQNMissingFallsBack verifies that when the NQN in use has no matching
+// subsystem name, GetNVMeSnapshot falls back to GetSubSysInfo instead of returning a snapshot
+// without the subsystem Name.
+func TestGetNVMeSnapshot_NeededNQNMissingFallsBack(t *testing.T) {
+	// arrange
+	ctl := filepath.Join(nvmeFabricCtlDir, "nvme0")
+	p := mockNVMeSysfs(
+		map[string][]string{
+			nvmeFabricCtlDir: {"nvme0"},
+			nvmeSubsystemDir: {"nvme-subsys0"},
+		},
+		map[string]string{
+			filepath.Join(ctl, "transport"):                              "rdma\n",
+			filepath.Join(ctl, "state"):                                  "live\n",
+			filepath.Join(ctl, "address"):                                "traddr=10.0.0.1\n",
+			filepath.Join(ctl, "subsysnqn"):                              "nqn-A\n",
+			filepath.Join(nvmeSubsystemDir, "nvme-subsys0", "subsysnqn"): "nqn-B\n",
+		},
+	)
+	defer p.Reset()
+	sentinel := map[string]interface{}{
+		"Subsystems": []interface{}{map[string]interface{}{"NQN": "nqn-fallback"}},
+	}
+	fallbackCalled := mockNVMeFallback(t, sentinel)
+
+	// action
+	snapshot, err := GetNVMeSnapshot(context.Background())
+
+	// assert
+	assert.NoError(t, err)
+	assert.True(t, fallbackCalled())
+	assert.Equal(t, sentinel, snapshot)
 }
 
 func TestGetNVMeDiskNumber(t *testing.T) {

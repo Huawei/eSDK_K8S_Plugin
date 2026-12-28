@@ -18,12 +18,14 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/Huawei/eSDK_K8S_Plugin/v4/connector"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/manage"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils/log"
 )
@@ -122,7 +124,7 @@ func TestScannerFactory_ISCSIProtocol(t *testing.T) {
 	p := gomonkey.NewPatches()
 	defer p.Reset()
 	p.ApplyMethodReturn(&ISCSIScanner{}, "Scan", nil).
-		ApplyFuncReturn(filepath.Glob, []string{"path1"}, nil)
+		ApplyFuncReturn(isDeviceExistsOnHost, true, nil)
 
 	factory := GetFactory()
 
@@ -144,7 +146,7 @@ func TestScannerFactory_FCProtocol(t *testing.T) {
 	p := gomonkey.NewPatches()
 	defer p.Reset()
 	p.ApplyMethodReturn(&FCScanner{}, "Scan", nil).
-		ApplyFuncReturn(filepath.Glob, []string{"path1"}, nil)
+		ApplyFuncReturn(isDeviceExistsOnHost, true, nil)
 
 	factory := GetFactory()
 
@@ -163,7 +165,7 @@ func TestScannerFactory_UnknownProtocol(t *testing.T) {
 	// mock
 	p := gomonkey.NewPatches()
 	defer p.Reset()
-	p.ApplyFuncReturn(filepath.Glob, []string{"path1"}, nil)
+	p.ApplyFuncReturn(isDeviceExistsOnHost, true, nil)
 
 	// act
 	err := factory.Scan(context.Background(), publishInfo)
@@ -178,9 +180,81 @@ func TestScannerFactory_SkipScan(t *testing.T) {
 	publishInfo := &manage.ControllerPublishInfo{TgtLunWWN: "test-wwn"}
 	factory := GetFactory()
 
+	// mock — device not found on host, scan should be skipped
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(isDeviceExistsOnHost, false, nil)
+
 	// act
 	err := factory.Scan(context.Background(), publishInfo)
 
 	// assert
 	assert.NoError(t, err)
+}
+
+func TestScannerFactory_NVMeProtocol_RoutesToNVMeScanner(t *testing.T) {
+	// arrange
+	publishInfo := &manage.ControllerPublishInfo{
+		TgtPortals: []string{"10.0.0.1:4420"},
+		TgtLunGuid: "test-guid",
+		Protocol:   "roce-nvme",
+	}
+
+	origGetSubSysInfo := connector.GetSubSysInfo
+	defer func() { connector.GetSubSysInfo = origGetSubSysInfo }()
+	connector.GetSubSysInfo = func(ctx context.Context) (map[string]interface{}, error) {
+		return nil, errors.New("mock GetSubSysInfo failure")
+	}
+
+	// mock
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(isDeviceExistsOnHost, true, nil)
+
+	factory := GetFactory()
+
+	// act
+	err := factory.Scan(context.Background(), publishInfo)
+
+	// assert
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), "cannot determine protocol")
+}
+
+func TestIsDeviceExistsOnHost_NVMeProtocol_UsesTgtLunGuid(t *testing.T) {
+	// arrange
+	publishInfo := &manage.ControllerPublishInfo{
+		TgtLunGuid: "test-guid",
+		Protocol:   "roce-nvme",
+	}
+
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(filepath.Glob, []string{"/dev/disk/by-id/nvme-eui.test-guid"}, nil)
+
+	// act
+	exist, err := isDeviceExistsOnHost(publishInfo)
+
+	// assert
+	assert.NoError(t, err)
+	assert.True(t, exist)
+}
+
+func TestIsDeviceExistsOnHost_SCSIProtocol_UsesTgtLunWWN(t *testing.T) {
+	// arrange
+	publishInfo := &manage.ControllerPublishInfo{
+		TgtLunWWN: "test-wwn",
+		Protocol:  "iscsi",
+	}
+
+	p := gomonkey.NewPatches()
+	defer p.Reset()
+	p.ApplyFuncReturn(filepath.Glob, []string{}, nil)
+
+	// act
+	exist, err := isDeviceExistsOnHost(publishInfo)
+
+	// assert
+	assert.NoError(t, err)
+	assert.False(t, exist)
 }

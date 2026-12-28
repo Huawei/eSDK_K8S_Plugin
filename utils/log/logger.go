@@ -408,7 +408,7 @@ func SetRequestInfo(ctx context.Context) (context.Context, error) {
 func SetRequestInfoWithTag(ctx context.Context, tag string) (context.Context, error) {
 	requestCtx, err := SetRequestInfo(ctx)
 	if err != nil {
-		return nil, err
+		return ctx, err
 	}
 
 	md, ok := metadata.FromIncomingContext(ctx)

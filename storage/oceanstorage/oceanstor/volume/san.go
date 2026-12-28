@@ -1756,7 +1756,10 @@ func (p *SAN) executeCreateSnapshotTask(ctx context.Context, lunId, snapshotName
 
 	taskflow := flow.NewTaskFlow(ctx, "Create-LUN-Snapshot")
 	taskflow.AddTask("Create-Snapshot", p.createSnapshot, p.revertSnapshot)
-	taskflow.AddTask("Active-Snapshot", p.activateSnapshot, nil)
+	// For V6 and above, creating a snapshot will activate it automatically. For V5, explicit activation is required.
+	if !p.product.IsDoradoV6OrV7() {
+		taskflow.AddTask("Active-Snapshot", p.activateSnapshot, nil)
+	}
 
 	params := map[string]interface{}{
 		"lunID":        lunId,
@@ -1803,12 +1806,18 @@ func (p *SAN) DeleteSnapshot(ctx context.Context, snapshotName string) error {
 		}
 	}
 
+	// V6 及以上存储删除快照直接删除，无需先去激活；V5 需显式去激活
+	needDeactivate := !p.product.IsDoradoV6OrV7()
 	taskflow := flow.NewTaskFlow(ctx, "Delete-LUN-Snapshot")
-	if needDeleteRemote {
+	if needDeleteRemote && needDeactivate {
 		taskflow.AddTask("Deactivate-HyperMetro-Remote-Snapshot", p.deactivateHyperMetroRemoteSnapshot, nil)
+	}
+	if needDeleteRemote {
 		taskflow.AddTask("Delete-HyperMetro-Remote-Snapshot", p.deleteHyperMetroRemoteSnapshot, nil)
 	}
-	taskflow.AddTask("Deactivate-Snapshot", p.deactivateLocalSnapshot, nil)
+	if needDeactivate {
+		taskflow.AddTask("Deactivate-Snapshot", p.deactivateLocalSnapshot, nil)
+	}
 	taskflow.AddTask("Delete-Snapshot", p.deleteLocalSnapshot, nil)
 	_, err = taskflow.Run(params)
 	return err

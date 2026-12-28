@@ -686,10 +686,10 @@ func TestBackendController_ShouldUpdateContent_NoChange(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// shouldUpdateContentStatus tests
+// updateContentStatus tests
 // ---------------------------------------------------------------------------
 
-func TestBackendController_ShouldUpdateContentStatus_UpdatesAllFields(t *testing.T) {
+func TestBackendController_UpdateContentStatus_UpdatesAllFields(t *testing.T) {
 	// arrange
 	ctrl := newTestBackendController()
 	ctx := context.Background()
@@ -706,10 +706,10 @@ func TestBackendController_ShouldUpdateContentStatus_UpdatesAllFields(t *testing
 	}
 
 	// action
-	needUpdate := ctrl.shouldUpdateContentStatus(ctx, content, status)
+	needUpdate := ctrl.updateContentStatus(ctx, content, status)
 
 	// assert
-	assert.True(t, needUpdate, "shouldUpdateContentStatus always returns true")
+	assert.True(t, needUpdate, "updateContentStatus always returns true")
 	assert.Equal(t, "Huawei", content.Status.VendorName, "VendorName should be updated from status")
 	assert.Equal(t, "v2.0", content.Status.ProviderVersion, "ProviderVersion should be updated from status")
 	assert.True(t, content.Status.Online, "Online should be updated from status")

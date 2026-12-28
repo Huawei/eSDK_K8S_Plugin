@@ -22,37 +22,35 @@ import (
 	"testing"
 
 	"github.com/agiledragon/gomonkey/v2"
-	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
+	"github.com/stretchr/testify/assert"
 
 	v1 "github.com/Huawei/eSDK_K8S_Plugin/v4/client/apis/xuanwu/v1"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/backend"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/backend/model"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/constants"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/storage/fusionstorage/client"
-	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestBuildBackend_FusionStorageDTree_Success(t *testing.T) {
+func Test_MST_BuildBackend_FusionStorageDTree_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := getFusionDTreeBuildBackendData()
-	mockCtrl := gomock.NewController(t)
-	cli := mock_client.NewMockIRestClient(mockCtrl)
 
-	// mock
+	// mock — do not patch client.NewIRestClient: it is a tiny wrapper that the
+	// compiler inlines into the plugin package, which silently defeats a
+	// gomonkey patch. Let the real NewClient build a RestClient (no I/O) and
+	// stub its Login/SetAccountId methods instead.
 	p := gomonkey.NewPatches().
 		ApplyFuncReturn(backend.GetStorageBackendInfo, data.fakeBackendConfig(), nil).
-		ApplyFuncReturn(client.NewIRestClient, cli)
+		ApplyMethodReturn(&client.RestClient{}, "Login", nil).
+		ApplyMethodReturn(&client.RestClient{}, "SetAccountId", nil)
 	defer p.Reset()
-	cli.EXPECT().Login(ctx).Return(nil)
-	cli.EXPECT().SetAccountId(ctx)
 
 	// action
 	got, err := backend.BuildBackend(ctx, data.getStorageBackendContent())
 
 	// assert
-	require.NoError(t, err)
+	assert.NoError(t, err)
 	data.assertBackend(t, got)
 }
 
@@ -95,6 +93,7 @@ type BuildBackendData struct {
 	Protocol    string
 	Portals     []any
 	User        string
+	Pools       []any
 }
 
 func (data *BuildBackendData) fakeBackendConfig() map[string]any {
@@ -128,16 +127,20 @@ func (data *BuildBackendData) fakeBackendConfig() map[string]any {
 		res["accountName"] = data.AccountName
 	}
 
+	if data.Pools != nil {
+		res["pools"] = data.Pools
+	}
+
 	return res
 }
 
 func (data *BuildBackendData) assertBackend(t *testing.T, actualBackend *model.Backend) {
-	require.Equal(t, actualBackend.Name, data.BackendName)
-	require.Equal(t, actualBackend.ContentName, data.ContentName)
-	require.Equal(t, actualBackend.Storage, data.StorageType)
-	require.Equal(t, actualBackend.Parameters,
+	assert.Equal(t, actualBackend.Name, data.BackendName)
+	assert.Equal(t, actualBackend.ContentName, data.ContentName)
+	assert.Equal(t, actualBackend.Storage, data.StorageType)
+	assert.Equal(t, actualBackend.Parameters,
 		map[string]any{"parentname": "test-parentname", "protocol": data.Protocol, "portals": data.Portals})
-	require.Equal(t, actualBackend.AccountName, data.AccountName)
+	assert.Equal(t, actualBackend.AccountName, data.AccountName)
 }
 
 func (data *BuildBackendData) fullName() string {

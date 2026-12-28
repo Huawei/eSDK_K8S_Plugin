@@ -37,6 +37,13 @@ type VolumeAttacherPlugin interface {
 	ControllerDetach(context.Context, string, map[string]interface{}) (string, error)
 	GetTargetNVMePortals(context.Context) ([]string, error)
 	getLunInfo(context.Context, string) (map[string]interface{}, error)
+	GetDeviceSN() string
+	EnsureSubsystemSN(ctx context.Context, parameters map[string]interface{}, expectedSN string) error
+	// GetHostSubsystemSN returns the host's current subSystemSn value.
+	// Returns empty string if the host exists but has no subSystemSn set.
+	// Returns error if hostname is missing in parameters, host lookup fails,
+	// or the host does not exist.
+	GetHostSubsystemSN(ctx context.Context, parameters map[string]interface{}) (string, error)
 }
 
 // VolumeAttacher defines attacher to attach volume
@@ -53,6 +60,74 @@ type VolumeAttacherConfig struct {
 	Invoker  string
 	Portals  []string
 	Alua     map[string]interface{}
+}
+
+// GetDeviceSN returns the storage device SN of the attacher's client
+func (p *VolumeAttacher) GetDeviceSN() string {
+	return p.Cli.GetDeviceSN()
+}
+
+// EnsureSubsystemSN checks the host's subSystemSn and updates it to expectedSN
+// when empty or mismatched. The host is looked up via GetHost (with toCreate=false)
+// so that the truncated-hostname fallback is applied for hosts whose names exceed
+// maxHostNameLengthForV5. This is used by SAN HyperMetro NVMe to ensure the
+// remote subsystem SN is recorded on the host for cross-site path management.
+func (p *VolumeAttacher) EnsureSubsystemSN(ctx context.Context,
+	parameters map[string]interface{}, expectedSN string) error {
+	hostname, found := utils.GetValue[string](parameters, "HostName")
+	if !found {
+		return errors.New("hostname not found or invalid in parameters")
+	}
+
+	host, err := p.GetHost(ctx, parameters, false)
+	if err != nil {
+		return fmt.Errorf("get host %s for subsystemSN check failed: %w", hostname, err)
+	}
+	if host == nil {
+		return fmt.Errorf("host %s does not exist, cannot ensure subsystemSN", hostname)
+	}
+
+	currentSN, _ := utils.GetValue[string](host, "subSystemSn")
+	if currentSN == expectedSN {
+		log.AddContext(ctx).Infof("Host %s subSystemSn already matches %s, no update needed",
+			hostname, expectedSN)
+		return nil
+	}
+
+	hostID, found := utils.GetValue[string](host, "ID")
+	if !found {
+		return errors.New("get host ID from host info failed")
+	}
+
+	log.AddContext(ctx).Infof("Updating host %s subSystemSn from '%s' to '%s'",
+		hostname, currentSN, expectedSN)
+	return p.Cli.UpdateHost(ctx, hostID, map[string]interface{}{"subSystemSn": expectedSN})
+}
+
+// GetHostSubsystemSN returns the host's current subSystemSn value.
+// The host is looked up via GetHost (with toCreate=false) so that the
+// truncated-hostname fallback is applied for hosts whose names exceed
+// maxHostNameLengthForV5. Returns empty string if the host exists but has
+// no subSystemSn set. This is used by SAN HyperMetro NVMe to check whether
+// both sites' hosts already have a consistent subSystemSn before issuing
+// any UpdateHost call.
+func (p *VolumeAttacher) GetHostSubsystemSN(ctx context.Context,
+	parameters map[string]interface{}) (string, error) {
+	hostname, found := utils.GetValue[string](parameters, "HostName")
+	if !found {
+		return "", errors.New("hostname not found or invalid in parameters")
+	}
+
+	host, err := p.GetHost(ctx, parameters, false)
+	if err != nil {
+		return "", fmt.Errorf("get host %s for subsystemSN query failed: %w", hostname, err)
+	}
+	if host == nil {
+		return "", fmt.Errorf("host %s does not exist, cannot query subsystemSN", hostname)
+	}
+
+	currentSN, _ := utils.GetValue[string](host, "subSystemSn")
+	return currentSN, nil
 }
 
 // NewAttacher init a new attacher

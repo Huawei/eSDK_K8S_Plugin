@@ -23,7 +23,7 @@ import (
 	"testing"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/backend/cache"
@@ -34,7 +34,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestControllerPublishVolume_FusionstorageDTree_Success(t *testing.T) {
+func Test_MST_ControllerPublishVolume_FusionstorageDTree_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeControllerPublishVolumeSuccessData()
@@ -50,11 +50,11 @@ func TestControllerPublishVolume_FusionstorageDTree_Success(t *testing.T) {
 	resp, err := csiServer.ControllerPublishVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestControllerPublishVolume_FusionstorageDTree_EmptyDTreeParentNameSuccess(t *testing.T) {
+func Test_MST_ControllerPublishVolume_FusionstorageDTree_EmptyDTreeParentNameSuccess(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeControllerPublishVolumeSuccessData()
@@ -70,8 +70,8 @@ func TestControllerPublishVolume_FusionstorageDTree_EmptyDTreeParentNameSuccess(
 	resp, err := csiServer.ControllerPublishVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
 func fakeControllerPublishVolumeSuccessData() *fusionDTree {

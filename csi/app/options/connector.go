@@ -20,6 +20,7 @@ package options
 import (
 	"flag"
 	"fmt"
+	"time"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app/config"
 )
@@ -43,6 +44,14 @@ const (
 
 	minExecCommandTimeout = 1
 	maxExecCommandTimeout = 600
+
+	// minDeviceReadyTimeout is the lower bound for device-ready-timeout.
+	// A zero or negative value would make waitForDeviceReady return false
+	// immediately, silently disabling the ENXIO retry mechanism.
+	minDeviceReadyTimeout = 1 * time.Second
+	maxDeviceReadyTimeout = 60 * time.Second
+	// defaultDeviceReadyTimeout is the default value for device-ready-timeout.
+	defaultDeviceReadyTimeout = 3 * time.Second
 )
 
 type connectorOptions struct {
@@ -55,6 +64,7 @@ type connectorOptions struct {
 	allPathOnline        bool
 	execCommandTimeout   int
 	enableRoCEConnect    bool
+	deviceReadyTimeout   time.Duration
 }
 
 // NewConnectorOptions returns connector configurations
@@ -68,6 +78,7 @@ func NewConnectorOptions() *connectorOptions {
 		connectorThreads:     defaultConnectorThreads,
 		allPathOnline:        false,
 		enableRoCEConnect:    true,
+		deviceReadyTimeout:   defaultDeviceReadyTimeout,
 	}
 }
 
@@ -99,6 +110,9 @@ func (opt *connectorOptions) AddFlags(ff *flag.FlagSet) {
 		"The timeout for running command on host")
 	ff.BoolVar(&opt.enableRoCEConnect, "enable-roce-connect", true,
 		"Whether to enable automatic CSI disk scanning when RoCE is used, default is true")
+	ff.DurationVar(&opt.deviceReadyTimeout, "device-ready-timeout",
+		defaultDeviceReadyTimeout,
+		"Timeout for waiting a newly appeared disk to become ready (ENXIO retry), default is 3s")
 }
 
 // ApplyFlags assign the connector flags
@@ -112,6 +126,7 @@ func (opt *connectorOptions) ApplyFlags(cfg *config.AppConfig) {
 	cfg.AllPathOnline = opt.allPathOnline
 	cfg.ExecCommandTimeout = opt.execCommandTimeout
 	cfg.EnableRoCEConnect = opt.enableRoCEConnect
+	cfg.DeviceReadyTimeout = opt.deviceReadyTimeout
 }
 
 // ValidateFlags validate the connector flags
@@ -128,6 +143,11 @@ func (opt *connectorOptions) ValidateFlags() []error {
 	}
 
 	err = opt.validateScanVolumeTimeout()
+	if err != nil {
+		errs = append(errs, err)
+	}
+
+	err = opt.validateDeviceReadyTimeout()
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -157,6 +177,14 @@ func (opt *connectorOptions) validateScanVolumeTimeout() error {
 	if opt.scanVolumeTimeout < minScanVolumeTimeout || opt.scanVolumeTimeout > maxScanVolumeTimeout {
 		return fmt.Errorf("the value of scanVolumeTimeout ranges from 1 to 600, current is: %d",
 			opt.scanVolumeTimeout)
+	}
+	return nil
+}
+
+func (opt *connectorOptions) validateDeviceReadyTimeout() error {
+	if opt.deviceReadyTimeout < minDeviceReadyTimeout || opt.deviceReadyTimeout > maxDeviceReadyTimeout {
+		return fmt.Errorf("the value of deviceReadyTimeout ranges from %s to %s, current is: %s",
+			minDeviceReadyTimeout, maxDeviceReadyTimeout, opt.deviceReadyTimeout)
 	}
 	return nil
 }

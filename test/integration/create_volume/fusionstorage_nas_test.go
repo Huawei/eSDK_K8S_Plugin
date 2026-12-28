@@ -25,7 +25,7 @@ import (
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/kubernetes-csi/csi-lib-utils/accessmodes"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 
@@ -42,7 +42,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils"
 )
 
-func TestCreateVolume_FusionStorageNas_FullFeaturesSuccess(t *testing.T) {
+func Test_MST_CreateVolume_FusionStorageNas_FullFeaturesSuccess(t *testing.T) {
 	// arrange
 	data := fakeFusionNasDataWithFullFeaturesSuccess()
 	ctx := context.Background()
@@ -78,11 +78,11 @@ func TestCreateVolume_FusionStorageNas_FullFeaturesSuccess(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_FusionStorageNas_ManageVolumeSuccess(t *testing.T) {
+func Test_MST_CreateVolume_FusionStorageNas_ManageVolumeSuccess(t *testing.T) {
 	// arrange
 	data := fakeFusionNasDataWithManageVolumeSuccess()
 	ctx := context.Background()
@@ -109,11 +109,11 @@ func TestCreateVolume_FusionStorageNas_ManageVolumeSuccess(t *testing.T) {
 	resp, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.NoError(t, err)
-	require.Equal(t, data.response(), resp)
+	assert.NoError(t, err)
+	assert.Equal(t, data.response(), resp)
 }
 
-func TestCreateVolume_FusionStorageNas_ManageVolumeFailedWithEmptyQuota(t *testing.T) {
+func Test_MST_CreateVolume_FusionStorageNas_ManageVolumeFailedWithEmptyQuota(t *testing.T) {
 	// arrange
 	data := fakeFusionNasDataWithManageVolumeSuccess()
 	ctx := context.Background()
@@ -135,7 +135,7 @@ func TestCreateVolume_FusionStorageNas_ManageVolumeFailedWithEmptyQuota(t *testi
 	_, err := csiServer.CreateVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err, "the quota of filesystem "+data.FsName+" does not exist")
+	assert.ErrorContains(t, err, "the quota of filesystem "+data.FsName+" does not exist")
 }
 
 func fakeFusionNasDataWithManageVolumeSuccess() *fusionStorageNas {

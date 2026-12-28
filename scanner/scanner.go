@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/manage"
+	"github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/constants"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils/log"
 )
 
@@ -48,6 +49,17 @@ type ISCSIScanner struct{}
 
 // FCScanner implements Interface for Fibre Channel devices.
 type FCScanner struct{}
+
+// NVMeScanner is defined in nvme_scanner.go. It is intentionally NOT used for
+// fc-nvme, which stays on the FC/SCSI scan path since it reuses the FC transport
+// and TgtLunWWN device matching.
+
+// NVMeLunInfo represents NVMe logical unit information for scanning.
+type NVMeLunInfo struct {
+	TgtPortals []string
+	TgtLunGuid string
+	Protocol   string
+}
 
 // Factory defines the interface for creating scanners based on protocol type.
 type Factory interface {
@@ -78,7 +90,13 @@ func (f *scannerFactoryImpl) Scan(ctx context.Context, publishInfo *manage.Contr
 		return nil
 	}
 
-	if len(publishInfo.TgtIQNs) > 0 {
+	// Route by Protocol field first; fall back to legacy field-presence heuristics
+	// for iSCSI/FC. fc-nvme is excluded from the NVMe branch because it reuses the
+	// FC transport and matches devices by TgtLunWWN, not TgtLunGuid.
+	if constants.IsNVMeProtocol(publishInfo.Protocol) && publishInfo.Protocol != constants.ProtocolFCNVMe {
+		scanner = &NVMeScanner{}
+		lunInfo = buildNVMeLunInfo(publishInfo)
+	} else if len(publishInfo.TgtIQNs) > 0 {
 		scanner = &ISCSIScanner{}
 		lunInfo = buildISCSILunInfos(publishInfo)
 	} else if len(publishInfo.TgtWWNs) > 0 {
@@ -91,18 +109,39 @@ func (f *scannerFactoryImpl) Scan(ctx context.Context, publishInfo *manage.Contr
 	return scanner.Scan(ctx, lunInfo)
 }
 
+// isDeviceExistsOnHost checks whether the LUN device node already exists on the
+// host. For NVMe-oF protocols (excluding fc-nvme) the device is matched by
+// TgtLunGuid; for all other protocols (iSCSI, FC, fc-nvme, scsi) it is matched
+// by TgtLunWWN.
 func isDeviceExistsOnHost(publishInfo *manage.ControllerPublishInfo) (bool, error) {
-	if publishInfo.TgtLunWWN == "" {
-		return false, fmt.Errorf("tgtLunWWN is empty")
+	var devPath string
+	if constants.IsNVMeProtocol(publishInfo.Protocol) && publishInfo.Protocol != constants.ProtocolFCNVMe {
+		if publishInfo.TgtLunGuid == "" {
+			return false, fmt.Errorf("tgtLunGuid is empty")
+		}
+		devPath = fmt.Sprintf("/dev/disk/by-id/*%s", publishInfo.TgtLunGuid)
+	} else {
+		if publishInfo.TgtLunWWN == "" {
+			return false, fmt.Errorf("tgtLunWWN is empty")
+		}
+		devPath = fmt.Sprintf("/dev/disk/by-id/*%s", publishInfo.TgtLunWWN)
 	}
 
-	devPath := fmt.Sprintf("/dev/disk/by-id/*%s", publishInfo.TgtLunWWN)
 	paths, err := filepath.Glob(devPath)
 	if err != nil {
 		return false, fmt.Errorf("failed to glob devPath %s: %w", devPath, err)
 	}
 
 	return len(paths) > 0, nil
+}
+
+// buildNVMeLunInfo converts ControllerPublishInfo to NVMeLunInfo for NVMe scanning.
+func buildNVMeLunInfo(info *manage.ControllerPublishInfo) NVMeLunInfo {
+	return NVMeLunInfo{
+		TgtPortals: info.TgtPortals,
+		TgtLunGuid: info.TgtLunGuid,
+		Protocol:   info.Protocol,
+	}
 }
 
 // buildISCSILunInfos converts ControllerPublishInfo to ISCSILunInfo slice for iSCSI scanning.

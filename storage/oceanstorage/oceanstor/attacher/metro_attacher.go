@@ -19,7 +19,10 @@ package attacher
 import (
 	"context"
 	"errors"
+	"fmt"
 
+	"github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/constants"
+	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils/log"
 )
 
@@ -51,18 +54,31 @@ func (p *MetroAttacher) mergeMappingInfo(ctx context.Context,
 	if localMapping == nil {
 		localMapping = remoteMapping
 	} else if remoteMapping != nil {
-		if p.protocol == "iscsi" {
-			localMapping["tgtPortals"] = append(localMapping["tgtPortals"].([]string),
-				remoteMapping["tgtPortals"].([]string)...)
-			localMapping["tgtIQNs"] = append(localMapping["tgtIQNs"].([]string),
-				remoteMapping["tgtIQNs"].([]string)...)
-			localMapping["tgtHostLUNs"] = append(localMapping["tgtHostLUNs"].([]string),
-				remoteMapping["tgtHostLUNs"].([]string)...)
-		} else if p.protocol == "fc" {
-			localMapping["tgtWWNs"] = append(localMapping["tgtWWNs"].([]string),
-				remoteMapping["tgtWWNs"].([]string)...)
-			localMapping["tgtHostLUNs"] = append(localMapping["tgtHostLUNs"].([]string),
-				remoteMapping["tgtHostLUNs"].([]string)...)
+		if p.protocol == constants.ProtocolIscsi {
+			localPortals, _ := utils.GetValue[[]string](localMapping, "tgtPortals")
+			remotePortals, _ := utils.GetValue[[]string](remoteMapping, "tgtPortals")
+			localMapping["tgtPortals"] = append(localPortals, remotePortals...)
+
+			localIQNs, _ := utils.GetValue[[]string](localMapping, "tgtIQNs")
+			remoteIQNs, _ := utils.GetValue[[]string](remoteMapping, "tgtIQNs")
+			localMapping["tgtIQNs"] = append(localIQNs, remoteIQNs...)
+
+			localHostLUNs, _ := utils.GetValue[[]string](localMapping, "tgtHostLUNs")
+			remoteHostLUNs, _ := utils.GetValue[[]string](remoteMapping, "tgtHostLUNs")
+			localMapping["tgtHostLUNs"] = append(localHostLUNs, remoteHostLUNs...)
+		} else if p.protocol == constants.ProtocolFC {
+			localWWNs, _ := utils.GetValue[[]string](localMapping, "tgtWWNs")
+			remoteWWNs, _ := utils.GetValue[[]string](remoteMapping, "tgtWWNs")
+			localMapping["tgtWWNs"] = append(localWWNs, remoteWWNs...)
+
+			localHostLUNs, _ := utils.GetValue[[]string](localMapping, "tgtHostLUNs")
+			remoteHostLUNs, _ := utils.GetValue[[]string](remoteMapping, "tgtHostLUNs")
+			localMapping["tgtHostLUNs"] = append(localHostLUNs, remoteHostLUNs...)
+		} else if p.protocol == constants.ProtocolRoce ||
+			p.protocol == constants.ProtocolRoceNVMe || p.protocol == constants.ProtocolTCPNVMe {
+			localPortals, _ := utils.GetValue[[]string](localMapping, "tgtPortals")
+			remotePortals, _ := utils.GetValue[[]string](remoteMapping, "tgtPortals")
+			localMapping["tgtPortals"] = append(localPortals, remotePortals...)
 		}
 	}
 
@@ -85,7 +101,47 @@ func (p *MetroAttacher) ControllerAttach(ctx context.Context,
 		return nil, err
 	}
 
+	if p.isNVMeProtocol() {
+		if err := p.ensureSubsystemSN(ctx, parameters); err != nil {
+			log.AddContext(ctx).Errorf("Ensure subsystemSN consistency error: %v", err)
+			return nil, err
+		}
+	}
+
 	return p.mergeMappingInfo(ctx, localMapping, remoteMapping)
+}
+
+func (p *MetroAttacher) isNVMeProtocol() bool {
+	return p.protocol == constants.ProtocolRoce ||
+		p.protocol == constants.ProtocolRoceNVMe || p.protocol == constants.ProtocolTCPNVMe
+}
+
+func (p *MetroAttacher) ensureSubsystemSN(ctx context.Context, parameters map[string]interface{}) error {
+	localSN := p.localAttacher.GetDeviceSN()
+	log.AddContext(ctx).Infof("Ensuring subsystemSN consistency, localSN=%s", localSN)
+
+	// Pre-check: query both sites' host subSystemSn first. If they are already
+	// consistent (non-empty and equal), skip all UpdateHost calls to avoid
+	// unnecessary REST PUTs and reduce the chance of races on the host record.
+	remoteHostSN, remoteErr := p.remoteAttacher.GetHostSubsystemSN(ctx, parameters)
+	if remoteErr != nil {
+		return fmt.Errorf("get remote host subSystemSN failed, err: %w", remoteErr)
+	}
+	localHostSN, localErr := p.localAttacher.GetHostSubsystemSN(ctx, parameters)
+	if localErr != nil {
+		return fmt.Errorf("get local host subSystemSN failed, err: %w", localErr)
+	}
+
+	if remoteHostSN != "" && remoteHostSN == localHostSN {
+		log.AddContext(ctx).Infof("Both hosts subSystemSn already consistent: %s, skip update",
+			remoteHostSN)
+		return nil
+	}
+
+	log.AddContext(ctx).Infof("SubsystemSN pre-check: remote=%s, local=%s, "+
+		"will converge to localSN=%s", remoteHostSN, localHostSN, localSN)
+
+	return p.EnsureSubsystemSN(ctx, parameters, localSN)
 }
 
 // ControllerDetach detaches local and remote volume
@@ -135,6 +191,36 @@ func (p *MetroAttacher) GetTargetNVMePortals(ctx context.Context) ([]string, err
 	availablePortals = append(availablePortals, remotePortals...)
 
 	return availablePortals, nil
+}
+
+// GetDeviceSN returns the local attacher's device SN. MetroAttacher represents
+// the local storage array's view, so the local attacher's SN is used.
+func (p *MetroAttacher) GetDeviceSN() string {
+	return p.localAttacher.GetDeviceSN()
+}
+
+// EnsureSubsystemSN ensures the host's subSystemSn on both the remote and local
+// storage arrays. The remote subsystem SN is recorded on each array's host
+// record so that cross-site path management works correctly.
+func (p *MetroAttacher) EnsureSubsystemSN(ctx context.Context,
+	parameters map[string]interface{}, expectedSN string) error {
+	if err := p.remoteAttacher.EnsureSubsystemSN(ctx, parameters, expectedSN); err != nil {
+		return fmt.Errorf("ensure remote subsystemSN failed: %w", err)
+	}
+
+	if err := p.localAttacher.EnsureSubsystemSN(ctx, parameters, expectedSN); err != nil {
+		return fmt.Errorf("ensure local subsystemSN failed: %w", err)
+	}
+
+	return nil
+}
+
+// GetHostSubsystemSN returns the local host's current subSystemSn. When
+// MetroAttacher is used as a single attacher, the local attacher's host view
+// is authoritative for the consistency pre-check.
+func (p *MetroAttacher) GetHostSubsystemSN(ctx context.Context,
+	parameters map[string]interface{}) (string, error) {
+	return p.localAttacher.GetHostSubsystemSN(ctx, parameters)
 }
 
 func (p *MetroAttacher) getLunInfo(ctx context.Context, lunName string) (map[string]interface{}, error) {

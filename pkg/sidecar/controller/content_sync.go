@@ -169,9 +169,9 @@ func (ctrl *backendController) shouldUpdateContent(ctx context.Context, content 
 		return needUpdate
 	}
 
-	return ctrl.shouldUpdateContentStatus(ctx, content, status)
+	return ctrl.updateContentStatus(ctx, content, status)
 }
-func (ctrl *backendController) shouldUpdateContentStatus(ctx context.Context, content *xuanwuv1.StorageBackendContent,
+func (ctrl *backendController) updateContentStatus(ctx context.Context, content *xuanwuv1.StorageBackendContent,
 	status *drcsi.GetBackendStatsResponse) bool {
 
 	log.AddContext(ctx).Debugf("content.Status: [%+v]; status: [%+v]",

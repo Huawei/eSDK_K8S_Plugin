@@ -63,7 +63,12 @@ func GetUltrapathVLunByWWN(ctx context.Context, upType, wwn string) (*UltrapathV
 		return nil, err
 	}
 
-	fields := strings.Fields(res)
+	if strings.TrimSpace(res) == "" {
+		return nil, fmt.Errorf("empty output for vLun with wwn %s", wwn)
+	}
+
+	lines := strings.Split(strings.TrimSpace(res), "\n")
+	fields := strings.Fields(lines[0])
 	if len(fields) < fieldsLengthToGetVLun {
 		return nil, fmt.Errorf("want [%d] fields to get vLun, but got [%d]", fieldsLengthToGetVLun, len(fields))
 	}
@@ -112,7 +117,7 @@ func (vLun *UltrapathVLun) cleanPhysicalPaths(ctx context.Context) error {
 }
 
 func (vLun *UltrapathVLun) getPhysicalPaths(ctx context.Context) ([]physicalPath, error) {
-	output, err := runUpCommand(ctx, vLun.upType, "show vlun id=%s | grep -w Path", vLun.ID)
+	output, err := runUpCommand(ctx, vLun.upType, "show vlun id=%s type=all | grep -w Path", vLun.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +128,13 @@ func (vLun *UltrapathVLun) getPhysicalPaths(ctx context.Context) ([]physicalPath
 			continue
 		}
 
+		hctl := reHctl.FindString(subPath)
+		if hctl == "" {
+			continue
+		}
+
 		physicalPaths = append(physicalPaths, physicalPath{
-			hctl:   reHctl.FindString(subPath),
+			hctl:   hctl,
 			status: getStatusFromPathResult(subPath),
 		})
 	}

@@ -336,6 +336,11 @@ csiDriver:
   #   false: the number of paths aggregated by DM-multipath is not checked.
   # Default value: false
   allPathOnline: false
+  # Timeout for waiting a newly appeared disk to become ready before reading.
+  # On kernel 5.15+, sysfs appears before bdev_add, causing open() to return
+  # ENXIO. This timeout controls how long CSI retries before deleting the device.
+  # Default value: 3s
+  deviceReadyTimeout: 3s
   # Interval for updating backend capabilities. support 60~600
   backendUpdateInterval: 60
   # Huawei-csi-controller log configuration

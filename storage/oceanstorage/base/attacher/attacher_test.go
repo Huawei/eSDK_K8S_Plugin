@@ -44,6 +44,7 @@ func TestAttachmentManager_GetMappingProperties(t *testing.T) {
 			TargetPortWWN:    wwn,
 		}},
 		"tgtLunGuid": "wwn",
+		"protocol":   constants.ProtocolFCNVMe,
 	}
 
 	// mock

@@ -20,7 +20,6 @@ package volume
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -28,7 +27,6 @@ import (
 	"time"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/constants"
-	pkgUtils "github.com/Huawei/eSDK_K8S_Plugin/v4/pkg/utils"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/storage/fusionstorage/client"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/storage/fusionstorage/smartx"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/storage/fusionstorage/types"
@@ -82,7 +80,7 @@ func (p *NAS) checkAuthclient(ctx context.Context, params map[string]interface{}
 
 	authclient, exist := params["authclient"].(string)
 	if !exist || authclient == "" {
-		return pkgUtils.Errorln(ctx, "authclient must be provided for filesystem")
+		return fmt.Errorf("authclient must be provided for filesystem")
 	}
 
 	return nil
@@ -92,13 +90,17 @@ func (p *NAS) checkStoragePool(ctx context.Context, params map[string]interface{
 	if poolName, exist := params["storagepool"].(string); exist {
 		pool, err := p.cli.GetPoolByName(ctx, poolName)
 		if err != nil {
-			return pkgUtils.Errorln(ctx, fmt.Sprintf("GetPoolByName failed. error: %v", err))
+			return fmt.Errorf("GetPoolByName failed. error: %w", err)
 		}
 		if pool == nil {
-			return pkgUtils.Errorln(ctx, fmt.Sprintf("Storage pool %s doesn't exist", poolName))
+			return fmt.Errorf("Storage pool %s doesn't exist", poolName)
 		}
 
-		params["poolId"] = int64(pool["poolId"].(float64))
+		poolId, ok := utils.GetValue[float64](pool, "poolId")
+		if !ok {
+			return fmt.Errorf("Storage pool %s doesn't contain valid poolId: [%v]", poolName, pool["poolId"])
+		}
+		params["poolId"] = int64(poolId)
 	}
 
 	return nil
@@ -107,8 +109,7 @@ func (p *NAS) checkStoragePool(ctx context.Context, params map[string]interface{
 func (p *NAS) preProcessName(ctx context.Context, params map[string]interface{}) error {
 	name, ok := params["name"].(string)
 	if !ok {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("preCreate failed, param does not contain name: [%v]",
-			params["name"]))
+		return fmt.Errorf("preCreate failed, param does not contain name: [%v]", params["name"])
 	}
 	params["name"] = utils.GetFileSystemName(name)
 
@@ -119,14 +120,14 @@ func (p *NAS) preProcessQuota(ctx context.Context, params map[string]interface{}
 	if v, exist := params["storagequota"].(string); exist {
 		quotaParams, err := fsUtils.ExtractStorageQuotaParameters(ctx, v)
 		if err != nil {
-			return pkgUtils.Errorln(ctx, fmt.Sprintf("extract storageQuota %s failed", v))
+			return fmt.Errorf("extract storageQuota %s failed: %w", v, err)
 		}
 
 		params["spaceQuota"] = quotaParams["spaceQuota"]
 		if v, exist := quotaParams["gracePeriod"]; exist {
 			gracePeriod, err := utils.TransToIntStrict(ctx, v)
 			if err != nil {
-				return pkgUtils.Errorln(ctx, fmt.Sprintf("trans %s to int type error", v))
+				return fmt.Errorf("trans %s to int type error: %w", v, err)
 			}
 			params["gracePeriod"] = gracePeriod
 		}
@@ -146,8 +147,8 @@ func (p *NAS) preProcessSquash(ctx context.Context, params map[string]interface{
 		} else if strings.EqualFold(val, allSquashString) {
 			params["allsquash"] = allSquash
 		} else {
-			return pkgUtils.Errorln(ctx, fmt.Sprintf("parameter allSquash [%v] in sc must be %s or %s.",
-				val, allSquashString, noAllSquashString))
+			return fmt.Errorf("parameter allSquash [%v] in sc must be %s or %s.",
+				val, allSquashString, noAllSquashString)
 		}
 	}
 
@@ -161,8 +162,8 @@ func (p *NAS) preProcessSquash(ctx context.Context, params map[string]interface{
 		} else if strings.EqualFold(val, rootSquashString) {
 			params["rootsquash"] = rootSquash
 		} else {
-			return pkgUtils.Errorln(ctx, fmt.Sprintf("parameter rootSquash [%v] in sc must be %s or %s.",
-				val, rootSquashString, noRootSquashString))
+			return fmt.Errorf("parameter rootSquash [%v] in sc must be %s or %s.",
+				val, rootSquashString, noRootSquashString)
 		}
 	}
 
@@ -176,9 +177,8 @@ func (p *NAS) preProcessSnapDir(ctx context.Context, params map[string]interface
 		} else if strings.EqualFold(val, invisibleString) {
 			params["isshowsnapdir"] = false
 		} else {
-			return pkgUtils.Errorln(ctx,
-				fmt.Sprintf("parameter snapshotDirectoryVisibility [%v] in sc must be %s or %s.",
-					params["snapshotdirectoryvisibility"], visibleString, invisibleString))
+			return fmt.Errorf("parameter snapshotDirectoryVisibility [%v] in sc must be %s or %s.",
+				params["snapshotdirectoryvisibility"], visibleString, invisibleString)
 		}
 	}
 
@@ -211,20 +211,17 @@ func (p *NAS) preProcessConvergedQoS(ctx context.Context, params map[string]inte
 	var qos map[string]int
 	err := json.Unmarshal([]byte(qosStr), &qos)
 	if err != nil {
-		msg := fmt.Sprintf("Unmarshal qosStr: [%s] failed, error: %v", qosStr, err)
-		return pkgUtils.Errorln(ctx, msg)
+		return fmt.Errorf("Unmarshal qosStr: [%s] failed, error: %w", qosStr, err)
 	}
 
 	for qosKey, qosVal := range qos {
 		f, exist := funcSetForQoSValidity[qosKey]
 		if !exist {
-			msg := fmt.Sprintf("QoS key: [%s] is invalid.", qosKey)
-			return pkgUtils.Errorln(ctx, msg)
+			return fmt.Errorf("QoS key: [%s] is invalid.", qosKey)
 		}
 
 		if !f(qosVal) {
-			msg := fmt.Sprintf("QoS value: [%d] is invalid, QoS key: [%s].", qosVal, qosKey)
-			return pkgUtils.Errorln(ctx, msg)
+			return fmt.Errorf("QoS value: [%d] is invalid, QoS key: [%s].", qosVal, qosKey)
 		}
 	}
 
@@ -295,7 +292,7 @@ func (p *NAS) Create(ctx context.Context, params map[string]interface{}) (utils.
 func (p *NAS) prepareVolObj(ctx context.Context, params map[string]interface{}) (utils.Volume, error) {
 	volName, ok := params["name"].(string)
 	if !ok {
-		return nil, utils.Errorf(ctx, "expecting string for volume name, received type %T", params["name"])
+		return nil, fmt.Errorf("expecting string for volume name, received type %T", params["name"])
 	}
 
 	vol := utils.NewVolume(volName)
@@ -308,15 +305,12 @@ func (p *NAS) createFS(ctx context.Context,
 	params, taskResult map[string]interface{}) (map[string]interface{}, error) {
 	fsName, ok := params["name"].(string)
 	if !ok {
-		msg := fmt.Sprintf("Parameter %v does not contain name field.", params)
-		log.AddContext(ctx).Errorln(msg)
-		return nil, errors.New(msg)
+		return nil, fmt.Errorf("Parameter %v does not contain name field.", params)
 	}
 
 	fs, err := p.cli.GetFileSystemByName(ctx, fsName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get filesystem %s error: %v", fsName, err)
-		return nil, err
+		return nil, fmt.Errorf("get filesystem %s error: %w", fsName, err)
 	}
 
 	if fs == nil {
@@ -329,8 +323,7 @@ func (p *NAS) createFS(ctx context.Context,
 	}
 
 	if err != nil {
-		log.AddContext(ctx).Errorf("Create filesystem %s error: %v", fsName, err)
-		return nil, err
+		return nil, fmt.Errorf("create filesystem %s error: %w", fsName, err)
 	}
 
 	err = p.waitFilesystemCreated(ctx, fsName)
@@ -359,10 +352,10 @@ func (p *NAS) revertFS(ctx context.Context, taskResult map[string]interface{}) e
 func (p *NAS) deleteFS(ctx context.Context, fsID string) error {
 	err := p.cli.DeleteFileSystem(ctx, fsID)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Delete filesystem %s error: %v", fsID, err)
+		return fmt.Errorf("delete filesystem %s error: %w", fsID, err)
 	}
 
-	return err
+	return nil
 }
 
 func (p *NAS) createConvergedQoS(ctx context.Context, params, taskResult map[string]interface{}) (
@@ -375,8 +368,7 @@ func (p *NAS) createConvergedQoS(ctx context.Context, params, taskResult map[str
 
 	fsName, ok := taskResult["fsName"].(string)
 	if !ok {
-		msg := fmt.Sprintf("convert fsName: [%v] to string failed", taskResult["fsName"])
-		return nil, pkgUtils.Errorln(ctx, msg)
+		return nil, fmt.Errorf("convert fsName: [%v] to string failed", taskResult["fsName"])
 	}
 	existQosPolicyId, err := p.cli.GetQoSPolicyIdByFsName(ctx, fsName)
 	if err != nil {
@@ -417,15 +409,12 @@ func (p *NAS) createQuota(ctx context.Context,
 	params, taskResult map[string]interface{}) (map[string]interface{}, error) {
 	fsID, ok := taskResult["fsID"].(string)
 	if !ok {
-		msg := fmt.Sprintf("Task %v does not contain fsID field.", taskResult)
-		log.AddContext(ctx).Errorln(msg)
-		return nil, errors.New(msg)
+		return nil, fmt.Errorf("Task %v does not contain fsID field.", taskResult)
 	}
 
 	quota, err := p.cli.GetQuotaByFileSystemById(ctx, fsID)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get filesystem %s quota error: %v", fsID, err)
-		return nil, err
+		return nil, fmt.Errorf("get filesystem %s quota error: %w", fsID, err)
 	}
 
 	if quota == nil {
@@ -440,7 +429,7 @@ func (p *NAS) createQuota(ctx context.Context,
 
 		capacity, ok := params["capacity"].(int64)
 		if !ok {
-			return nil, utils.Errorf(ctx, "The params %v does not contain capacity.", params)
+			return nil, fmt.Errorf("The params %v does not contain capacity.", params)
 		}
 
 		if v, exist := params["spaceQuota"].(string); exist && v == "softQuota" {
@@ -455,8 +444,7 @@ func (p *NAS) createQuota(ctx context.Context,
 
 		err := p.cli.CreateQuota(ctx, quotaParams)
 		if err != nil {
-			log.AddContext(ctx).Errorf("Create filesystem quota %v error: %v", quotaParams, err)
-			return nil, err
+			return nil, fmt.Errorf("create filesystem quota %v error: %w", quotaParams, err)
 		}
 	}
 
@@ -478,7 +466,7 @@ func (p *NAS) deleteConvergedQoSByFsName(ctx context.Context, fsName string) err
 	// 4. Delete target QoS
 	qosId, err := p.cli.GetQoSPolicyIdByFsName(ctx, fsName)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("GetQoSPolicyIdByFsName failed, error: %v", err))
+		return fmt.Errorf("GetQoSPolicyIdByFsName failed, error: %w", err)
 	}
 
 	if qosId == types.NoQoSPolicyId {
@@ -488,12 +476,12 @@ func (p *NAS) deleteConvergedQoSByFsName(ctx context.Context, fsName string) err
 
 	err = p.cli.DisassociateConvergedQoSWithVolume(ctx, fsName)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("DisassociateConvergedQoSWithVolume failed, error: %v", err))
+		return fmt.Errorf("DisassociateConvergedQoSWithVolume failed, error: %w", err)
 	}
 
 	count, err := p.cli.GetQoSPolicyAssociationCount(ctx, qosId)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("GetQoSPolicyAssociationCount failed, error: %v", err))
+		return fmt.Errorf("GetQoSPolicyAssociationCount failed, error: %w", err)
 	}
 	if count != 0 {
 		log.AddContext(ctx).Warningf("The Converged Qos %d associate objs count: %d. Please delete QoS manually",
@@ -503,11 +491,11 @@ func (p *NAS) deleteConvergedQoSByFsName(ctx context.Context, fsName string) err
 
 	qosName, err := p.cli.GetConvergedQoSNameByID(ctx, qosId)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("GetConvergedQoSNameByID failed, error: %v", err))
+		return fmt.Errorf("GetConvergedQoSNameByID failed, error: %w", err)
 	}
 	err = p.cli.DeleteConvergedQoS(ctx, qosName)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("DeleteConvergedQoS failed, error: %v", err))
+		return fmt.Errorf("DeleteConvergedQoS failed, error: %w", err)
 	}
 
 	return nil
@@ -524,22 +512,18 @@ func (p *NAS) revertQuota(ctx context.Context, taskResult map[string]interface{}
 func (p *NAS) deleteQuota(ctx context.Context, fsID string) error {
 	quota, err := p.cli.GetQuotaByFileSystemById(ctx, fsID)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get filesystem %s quota error: %v", fsID, err)
-		return err
+		return fmt.Errorf("get filesystem %s quota error: %w", fsID, err)
 	}
 
 	if quota != nil {
 		quotaId, ok := quota["id"].(string)
 		if !ok {
-			msg := fmt.Sprintf("Quota %v does not contain id field.", quota)
-			log.AddContext(ctx).Errorln(msg)
-			return errors.New(msg)
+			return fmt.Errorf("Quota %v does not contain id field.", quota)
 		}
 
 		err := p.cli.DeleteQuota(ctx, quotaId)
 		if err != nil {
-			log.AddContext(ctx).Errorf("Delete filesystem quota %s error: %v", quotaId, err)
-			return err
+			return fmt.Errorf("delete filesystem quota %s error: %w", quotaId, err)
 		}
 	}
 
@@ -550,17 +534,14 @@ func (p *NAS) createShare(ctx context.Context,
 	params, taskResult map[string]interface{}) (map[string]interface{}, error) {
 	fsName, ok := params["name"].(string)
 	if !ok {
-		msg := fmt.Sprintf("Parameter %v does not contain name field.", params)
-		log.AddContext(ctx).Errorln(msg)
-		return nil, errors.New(msg)
+		return nil, fmt.Errorf("Parameter %v does not contain name field.", params)
 	}
 
 	sharePath := utils.GetFSSharePath(fsName)
 	share, err := p.cli.GetNfsShareByPath(ctx, sharePath)
 
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get nfs share by path %s error: %v", sharePath, err)
-		return nil, err
+		return nil, fmt.Errorf("get nfs share by path %s error: %w", sharePath, err)
 	}
 
 	if share == nil {
@@ -572,8 +553,7 @@ func (p *NAS) createShare(ctx context.Context,
 
 		share, err = p.cli.CreateNfsShare(ctx, shareParams)
 		if err != nil {
-			log.AddContext(ctx).Errorf("Create nfs share %v error: %v", shareParams, err)
-			return nil, err
+			return nil, fmt.Errorf("create nfs share %v error: %w", shareParams, err)
 		}
 	}
 	return map[string]interface{}{
@@ -608,8 +588,7 @@ func (p *NAS) revertShare(ctx context.Context, taskResult map[string]interface{}
 func (p *NAS) deleteShare(ctx context.Context, shareID string) error {
 	err := p.cli.DeleteNfsShare(ctx, shareID)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Delete share %s error: %v", shareID, err)
-		return err
+		return fmt.Errorf("delete share %s error: %w", shareID, err)
 	}
 
 	return nil
@@ -641,8 +620,7 @@ func (p *NAS) allowShareAccess(ctx context.Context, params, taskResult map[strin
 
 		err := p.cli.AllowNfsShareAccess(ctx, allowNfsShareAccessReq)
 		if err != nil {
-			log.AddContext(ctx).Errorf("Allow nfs share access %v error: %v", allowNfsShareAccessReq, err)
-			return nil, err
+			return nil, fmt.Errorf("allow nfs share access %v error: %w", allowNfsShareAccessReq, err)
 		}
 	}
 
@@ -653,7 +631,6 @@ func (p *NAS) allowShareAccess(ctx context.Context, params, taskResult map[strin
 func (p *NAS) Query(ctx context.Context, fsName string) (utils.Volume, error) {
 	quota, err := p.cli.GetQuotaByFileSystemName(ctx, fsName)
 	if err != nil {
-		log.AddContext(ctx)
 		return nil, fmt.Errorf("get filesystem %s error: %w", fsName, err)
 	}
 
@@ -685,8 +662,7 @@ func (p *NAS) DeleteNfsShare(ctx context.Context, fsName string) (string, error)
 	sharePath := utils.GetOriginSharePath(fsName)
 	share, err := p.cli.GetNfsShareByPath(ctx, sharePath)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get nfs share by path %s error: %v", sharePath, err)
-		return "", err
+		return "", fmt.Errorf("get nfs share by path %s error: %w", sharePath, err)
 	}
 	if share == nil {
 		log.AddContext(ctx).Infof("Share %s to delete does not exist, continue to delete filesystem", sharePath)
@@ -695,18 +671,17 @@ func (p *NAS) DeleteNfsShare(ctx context.Context, fsName string) (string, error)
 
 	shareID, ok := share["id"].(string)
 	if !ok {
-		return "", pkgUtils.Errorln(ctx, fmt.Sprintf("convert id: [%v] to string failed.", share["id"]))
+		return "", fmt.Errorf("convert id: [%v] to string failed.", share["id"])
 	}
 	err = p.cli.DeleteNfsShare(ctx, shareID)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Delete nfs share %s error: %v", shareID, err)
-		return "", err
+		return "", fmt.Errorf("delete nfs share %s error: %w", shareID, err)
 	}
 
 	fsIdInShare, ok := share["file_system_id"].(string)
 	if !ok {
-		return "", pkgUtils.Errorln(ctx, fmt.Sprintf("convert share[\"file_system_id\"] to string failed, val: %v",
-			share["file_system_id"]))
+		return "", fmt.Errorf("convert share[\"file_system_id\"] to string failed, val: %v",
+			share["file_system_id"])
 	}
 
 	return fsIdInShare, nil
@@ -716,8 +691,7 @@ func (p *NAS) DeleteNfsShare(ctx context.Context, fsName string) (string, error)
 func (p *NAS) Delete(ctx context.Context, fsName string) error {
 	fs, err := p.cli.GetFileSystemByName(ctx, fsName)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Get filesystem %s error: %v", fsName, err)
-		return err
+		return fmt.Errorf("get filesystem %s error: %w", fsName, err)
 	}
 	// if filesystem not exist, it means quota, share have been deleted.
 	if fs == nil {
@@ -728,7 +702,7 @@ func (p *NAS) Delete(ctx context.Context, fsName string) error {
 	fsID := strconv.FormatInt(int64(fs["id"].(float64)), 10)
 	fsIdInShare, err := p.DeleteNfsShare(ctx, fsName)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("DeleteNfsShare failed, err: %v", err))
+		return fmt.Errorf("DeleteNfsShare failed, err: %w", err)
 	}
 	if fsIdInShare != "" {
 		fsID = fsIdInShare
@@ -736,17 +710,17 @@ func (p *NAS) Delete(ctx context.Context, fsName string) error {
 
 	err = p.deleteQuota(ctx, fsID)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("Delete filesystem %s quota error: %v", fsID, err))
+		return fmt.Errorf("Delete filesystem %s quota error: %w", fsID, err)
 	}
 
 	err = p.deleteConvergedQoSByFsName(ctx, fsName)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("Delete filesystem %s qos error: %v", fsID, err))
+		return fmt.Errorf("Delete filesystem %s qos error: %w", fsID, err)
 	}
 
 	err = p.deleteFS(ctx, fsID)
 	if err != nil {
-		return pkgUtils.Errorln(ctx, fmt.Sprintf("Delete filesystem %s error: %v", fsID, err))
+		return fmt.Errorf("Delete filesystem %s error: %w", fsID, err)
 	}
 
 	return nil
@@ -756,7 +730,7 @@ func (p *NAS) Delete(ctx context.Context, fsName string) error {
 func (p *NAS) Expand(ctx context.Context, fsName string, newSize int64) error {
 	quota, err := p.cli.GetQuotaByFileSystemName(ctx, fsName)
 	if err != nil {
-		return fmt.Errorf("query quota error: %v", err)
+		return fmt.Errorf("query quota error: %w", err)
 	}
 	if quota == nil || quota.Id == "" {
 		return fmt.Errorf("quota %v does not contain id field", quota)
@@ -773,8 +747,7 @@ func (p *NAS) Expand(ctx context.Context, fsName string, newSize int64) error {
 
 	err = p.cli.UpdateQuota(ctx, params)
 	if err != nil {
-		log.AddContext(ctx).Errorf("Update quota  error: %v", err)
-		return err
+		return fmt.Errorf("update quota error: %w", err)
 	}
 	return nil
 }

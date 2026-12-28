@@ -25,7 +25,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
@@ -37,7 +37,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestControllerGetVolume_OceanstorDTree_Success(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorDTree_Success(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorDTreeData()
 	ctx := context.Background()
@@ -57,11 +57,11 @@ func TestControllerGetVolume_OceanstorDTree_Success(t *testing.T) {
 	resp, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.NoError(t, err)
-	require.NotNil(t, resp.Status)
+	assert.NoError(t, err)
+	assert.NotNil(t, resp.Status)
 }
 
-func TestControllerGetVolume_OceanstorDTree_ParentQueryError(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorDTree_ParentQueryError(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorDTreeData()
 	ctx := context.Background()
@@ -80,11 +80,11 @@ func TestControllerGetVolume_OceanstorDTree_ParentQueryError(t *testing.T) {
 	_, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "parent query failed")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "parent query failed")
 }
 
-func TestControllerGetVolume_OceanstorDTree_VolumeNotFound(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorDTree_VolumeNotFound(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorDTreeData()
 	ctx := context.Background()
@@ -105,9 +105,9 @@ func TestControllerGetVolume_OceanstorDTree_VolumeNotFound(t *testing.T) {
 	resp, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.NoError(t, err)
-	require.NotNil(t, resp.Status)
-	require.True(t, resp.Status.VolumeCondition.Abnormal)
+	assert.NoError(t, err)
+	assert.NotNil(t, resp.Status)
+	assert.True(t, resp.Status.VolumeCondition.Abnormal)
 }
 
 func fakeOceanstorDTreeData() *oceanstorDTreeData {

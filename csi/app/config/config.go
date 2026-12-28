@@ -93,6 +93,7 @@ type connectorConfig struct {
 	AllPathOnline        bool
 	ExecCommandTimeout   int
 	EnableRoCEConnect    bool
+	DeviceReadyTimeout   time.Duration
 }
 
 type k8sConfig struct {

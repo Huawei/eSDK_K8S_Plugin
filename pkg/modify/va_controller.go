@@ -25,6 +25,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	storageV1 "k8s.io/api/storage/v1"
+	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	storageV1Informer "k8s.io/client-go/informers/storage/v1"
@@ -158,9 +159,19 @@ func (c *VAController) processNextVAItem(ctx context.Context) bool {
 }
 
 func (c *VAController) handleVA(ctx context.Context, va *storageV1.VolumeAttachment) error {
-	publishInfoStr, ok := va.Status.AttachmentMetadata["publishInfo"]
+	vaNew, err := c.vaInformer.Lister().Get(va.Name)
+	if err != nil {
+		if apiErrors.IsNotFound(err) {
+			log.AddContext(ctx).Infof("VolumeAttachment [%s] is no longer exists, end this work", va.Name)
+			return nil
+		}
+
+		return fmt.Errorf("get VA %s failed: %w", va.Name, err)
+	}
+
+	publishInfoStr, ok := vaNew.Status.AttachmentMetadata["publishInfo"]
 	if !ok {
-		return fmt.Errorf("publishInfo not found in VA %s", va.Name)
+		return fmt.Errorf("publishInfo not found in VA %s", vaNew.Name)
 	}
 
 	var publishInfo manage.ControllerPublishInfo
@@ -168,18 +179,18 @@ func (c *VAController) handleVA(ctx context.Context, va *storageV1.VolumeAttachm
 		return fmt.Errorf("unmarshal publishInfo failed: %w", err)
 	}
 
-	log.AddContext(ctx).Infof("Start to scan volume %s on node %s", publishInfo.TgtLunWWN, va.Spec.NodeName)
+	log.AddContext(ctx).Infof("Start to scan volume %s on node %s", publishInfo.TgtLunWWN, vaNew.Spec.NodeName)
 
 	if err := scanner.GetFactory().Scan(ctx, &publishInfo); err != nil {
-		c.eventRecorder.Event(va, corev1.EventTypeWarning, StageFailedReason, err.Error())
+		c.eventRecorder.Event(vaNew, corev1.EventTypeWarning, StageFailedReason, err.Error())
 		return fmt.Errorf("scan volume failed: %w", err)
 	}
 
-	if err := c.updateVALabelWithRetry(ctx, va.Name); err != nil {
+	if err := c.updateVALabelWithRetry(ctx, vaNew.Name); err != nil {
 		return fmt.Errorf("update VA label failed: %w", err)
 	}
 
-	log.AddContext(ctx).Infof("Successfully completed volume scan for VA %s", va.Name)
+	log.AddContext(ctx).Infof("Successfully completed volume scan for VA %s", vaNew.Name)
 	return nil
 }
 

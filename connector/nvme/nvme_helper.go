@@ -120,7 +120,7 @@ func parseNVMeInfo(ctx context.Context, connectionProperties map[string]interfac
 	return con, err
 }
 
-func getTargetNQN(ctx context.Context, tgtPortal, transport string) (string, error) {
+func GetTargetNQN(ctx context.Context, tgtPortal, transport string) (string, error) {
 	command := fmt.Sprintf("nvme discover -t %s -a %s", transport, tgtPortal)
 	if transport == transportOfTcp {
 		command = fmt.Sprintf("%s -s %s", command, tcpPort)
@@ -182,45 +182,193 @@ func connectPortal(ctx context.Context, request connectVolRequest, targetNQN str
 	return nil
 }
 
+// ConnectPortal connects to an NVMe target portal with a simplified signature.
+// It tolerates already-connected sessions. Different nvme-cli versions report
+// this state differently: exit status 70, "Input/output error" output, or
+// "already connected" output with exit status 1 (e.g. on kylin10sp3).
+func ConnectPortal(ctx context.Context, portal, transport, targetNQN string) error {
+	checkExitCode := []string{"exit status 0", "exit status 70"}
+	command := fmt.Sprintf("nvme connect -t %s -a %s -n %s", transport, portal, targetNQN)
+	if transport == transportOfTcp {
+		command = fmt.Sprintf("%s -s %s", command, tcpPort)
+	}
+	output, err := utils.ExecShellCmdFilterLog(ctx, command)
+	// Priority 1: output already indicates connected → nil regardless of err
+	if strings.Contains(output, "Input/output error") || strings.Contains(output, "already connected") {
+		log.AddContext(ctx).Infof("NVMe target %s has already login, no need login again", portal)
+		return nil
+	}
+
+	if err != nil {
+		// Priority 2: timeout is not tolerable → return immediately
+		if err.Error() == "timeout" {
+			return err
+		}
+
+		// Priority 3: check if the exit code is in the tolerable list
+		// (e.g. exit status 70). If tolerable, IgnoreExistCode returns nil.
+		ignoredErr := utils.IgnoreExistCode(err, checkExitCode)
+		if ignoredErr != nil {
+			// Priority 4: non-tolerable error → return original err
+			log.AddContext(ctx).Warningf("Run %s: output=%s, err=%v", utils.MaskSensitiveInfo(command),
+				utils.MaskSensitiveInfo(output), ignoredErr)
+			return err
+		}
+	}
+	// err is nil or exit code is tolerable → success
+	return nil
+}
+
+// EnsureConnected performs session pre-check and connects to NVMe target
+// portals that are not yet connected. It returns a map of portal→targetNQN
+// for ALL portals in tgtPortals (already-connected ones included), so callers
+// can use the NQN for subsequent GetSubSysPaths lookups.
+//
+// Behavior:
+//   - Calls GetNVMeSnapshot once and passes the result to both
+//     getExistSessionsFromInfo and getExistNQNsByPortalFromInfo, avoiding
+//     redundant nvme list-subsys commands and ensuring session-state and
+//     NQN mapping are derived from a consistent snapshot
+//   - For each portal in tgtPortals:
+//   - If already connected: skip nvme connect, use NQN from existing session
+//   - If not connected:
+//   - If EnableRoCEConnect is false: skip connect (for both RoCE-NVMe and
+//     TCP-NVMe — EnableRoCEConnect controls all NVMe connect operations)
+//   - If EnableRoCEConnect is true: discover NQN via GetTargetNQN, then
+//     ConnectPortal
+//   - ConnectPortal retains full output tolerance (exit 70 / "Input/output
+//     error" / "already connected") as race-condition protection
+//
+// Session pre-check failure (GetNVMeSnapshot error) returns error, aligning
+// with tryConnectVolume behavior (NodeStageVolume path).
+func EnsureConnected(ctx context.Context, tgtPortals []string, transport string) (map[string]string, error) {
+	nvmeConnectInfo, err := connector.GetNVMeSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	existSessions, err := getExistSessionsFromInfo(ctx, nvmeConnectInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	existNQNs, err := getExistNQNsByPortalFromInfo(ctx, nvmeConnectInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	enableConnect := app.GetGlobalConfig().EnableRoCEConnect
+
+	targetNQNs := make(map[string]string, len(tgtPortals))
+	for _, portal := range tgtPortals {
+		if existSessions[portal] {
+			nqn := existNQNs[portal]
+			if nqn == "" {
+				return nil, fmt.Errorf("portal %s is connected but NQN not found in subsystem info", portal)
+			}
+			targetNQNs[portal] = nqn
+			log.AddContext(ctx).Infof("NVMe target %s has already login, skip connect", portal)
+			continue
+		}
+
+		if !enableConnect {
+			log.AddContext(ctx).Infof("EnableRoCEConnect is false, skip connect for portal %s", portal)
+			continue
+		}
+
+		nqn, err := GetTargetNQN(ctx, portal, transport)
+		if err != nil {
+			log.AddContext(ctx).Errorf("Discover NVMe target %s error: %v", portal, err)
+			return nil, err
+		}
+		targetNQNs[portal] = nqn
+
+		if err := ConnectPortal(ctx, portal, transport, nqn); err != nil {
+			log.AddContext(ctx).Errorf("Connect NVMe portal %s error: %v", portal, err)
+			return nil, err
+		}
+	}
+
+	return targetNQNs, nil
+}
+
 type connectVolRequest struct {
 	existSessions map[string]bool
+	existNQNs     map[string]string
+	snapshot      map[string]interface{}
 	portal        string
 	lunGUID       string
 	transport     string
 }
 
-func connectVol(ctx context.Context, request connectVolRequest, nvmeShareData *shareData) {
-	targetNQN, err := getTargetNQN(ctx, request.portal, request.transport)
+// resolveTargetNQN returns the NQN of the portal. When the portal is already connected it
+// reuses the NQN from the snapshot to avoid a redundant nvme discover (and connect); otherwise
+// it discovers the NQN and connects the portal.
+func resolveTargetNQN(ctx context.Context, request connectVolRequest) (string, error) {
+	if request.existSessions[request.portal] {
+		if nqn := request.existNQNs[request.portal]; nqn != "" {
+			log.AddContext(ctx).Infof("NVMe target %s has already login, skip discover and connect", request.portal)
+			return nqn, nil
+		}
+		log.AddContext(ctx).Warningf("NVMe target %s is connected but NQN not found in snapshot, fallback to discover",
+			request.portal)
+	}
+
+	targetNQN, err := GetTargetNQN(ctx, request.portal, request.transport)
 	if err != nil {
 		log.AddContext(ctx).Errorf("Cannot discover nvme target %s, reason: %v", request.portal, err)
+		return "", err
+	}
+
+	if app.GetGlobalConfig().EnableRoCEConnect {
+		if err := connectPortal(ctx, request, targetNQN); err != nil {
+			log.AddContext(ctx).Errorf("Connect NVMe portal %s error, reason: %v", request.portal, err)
+			return "", err
+		}
+	}
+	return targetNQN, nil
+}
+
+func connectVol(ctx context.Context, request connectVolRequest, nvmeShareData *shareData) {
+	targetNQN, err := resolveTargetNQN(ctx, request)
+	if err != nil {
 		nvmeShareData.failedLogin.Add(1)
 		nvmeShareData.stoppedThreads.Add(1)
 		return
 	}
 
-	if app.GetGlobalConfig().EnableRoCEConnect {
-		err = connectPortal(ctx, request, targetNQN)
-		if err != nil {
-			log.AddContext(ctx).Errorf("Connect NVMe portal %s error, reason: %v", request.portal, err)
-			nvmeShareData.failedLogin.Add(1)
-			nvmeShareData.stoppedThreads.Add(1)
-			return
-		}
-	}
-
 	nvmeShareData.numLogin.Add(1)
 	var device string
+	snapshot := request.snapshot
+	emptyPortRetried := false
 	for i := 1; i < 4; i++ {
-		nvmeConnectInfo, err := connector.GetSubSysInfo(ctx)
-		if err != nil {
-			log.AddContext(ctx).Errorf("Get nvme info error: %v", err)
-			break
+		devicePort := GetSubSysPort(ctx, GetSubSysPaths(ctx, snapshot, targetNQN), request.portal)
+		if devicePort == "" {
+			// The portal was just connected (e.g. a new controller appears during a
+			// single-to-dual conversion), so the current snapshot may not contain its
+			// controller yet. Refresh once and retry; stop scanning if it is still absent so
+			// the connection semaphore is not held while the controller never appears.
+			// For already-connected portals devicePort is non-empty, so no refresh happens.
+			if emptyPortRetried {
+				log.AddContext(ctx).Warningf("Cannot get nvme device port of portal %s after refresh, stop scanning",
+					request.portal)
+				break
+			}
+			emptyPortRetried = true
+			snapshot, err = connector.GetNVMeSnapshot(ctx)
+			if err != nil {
+				log.AddContext(ctx).Errorf("Get nvme info error: %v", err)
+				break
+			}
+			devicePort = GetSubSysPort(ctx, GetSubSysPaths(ctx, snapshot, targetNQN), request.portal)
 		}
 
-		device, err = scanNVMeDevice(ctx, nvmeConnectInfo, targetNQN, request.portal, request.lunGUID)
-		if err != nil && err.Error() != "FindNoDevice" {
-			log.AddContext(ctx).Errorf("Get device of guid %s error: %v", request.lunGUID, err)
-			break
+		if devicePort != "" {
+			device, err = scanNVMeDevice(ctx, devicePort, request.lunGUID)
+			if err != nil && err.Error() != "FindNoDevice" {
+				log.AddContext(ctx).Errorf("Get device of guid %s error: %v", request.lunGUID, err)
+				break
+			}
 		}
 		if device != "" || nvmeShareData.stopConnecting.Load() {
 			break
@@ -251,13 +399,25 @@ func findSinglePath(ctx context.Context, nvmeShareData *shareData) {
 	}
 }
 
-func getExistSessions(ctx context.Context) (map[string]bool, error) {
+// GetExistSessions queries the currently connected NVMe portals on the host.
+// Returns a map of portal→bool for portals that already have a live session.
+// Exported so that the NVMe scanner can perform the same session pre-check as
+// tryConnectVolume (NodeStageVolume path), avoiding redundant nvme connect
+// calls and aligning NVMe scanner behavior with the iSCSI scanner (which uses
+// getAllISCSISession for the same purpose).
+func GetExistSessions(ctx context.Context) (map[string]bool, error) {
 	nvmeConnectInfo, err := connector.GetSubSysInfo(ctx)
 	if err != nil {
 		return nil, err
 	}
 	log.AddContext(ctx).Infof("All SubSysInfo %v", nvmeConnectInfo)
+	return getExistSessionsFromInfo(ctx, nvmeConnectInfo)
+}
 
+// getExistSessionsFromInfo parses the Subsystems from a pre-fetched
+// nvmeConnectInfo snapshot. Extracted from GetExistSessions so EnsureConnected
+// can reuse a single GetSubSysInfo call for both session and NQN mapping.
+func getExistSessionsFromInfo(ctx context.Context, nvmeConnectInfo map[string]interface{}) (map[string]bool, error) {
 	subSystems, ok := nvmeConnectInfo["Subsystems"].([]interface{})
 	if !ok {
 		log.AddContext(ctx).Warningln("There are noSubsystems in the nvmeConnectInfo")
@@ -289,6 +449,76 @@ func getExistSessions(ctx context.Context) (map[string]bool, error) {
 	return existPortals, nil
 }
 
+// getExistNQNsByPortalFromInfo parses the portal→NQN mapping from a
+// pre-fetched nvmeConnectInfo snapshot. Returns an error (not an empty map)
+// when the Subsystems field is missing or has an unexpected type, so
+// EnsureConnected can detect the inconsistency rather than silently producing
+// an empty NQN map that would trigger "connected but NQN not found" errors.
+func getExistNQNsByPortalFromInfo(ctx context.Context, nvmeConnectInfo map[string]interface{}) (map[string]string, error) {
+	subSystems, ok := nvmeConnectInfo["Subsystems"].([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("subsystems not found or type assertion failed in nvmeConnectInfo")
+	}
+
+	result := make(map[string]string)
+	for _, s := range subSystems {
+		subSystem, ok := s.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		nqn, ok := utils.GetValue[string](subSystem, "NQN")
+		if !ok {
+			continue
+		}
+		subPaths, ok := subSystem["Paths"].([]interface{})
+		if !ok {
+			continue
+		}
+		for _, p := range subPaths {
+			portal, _ := getSubPathInfo(ctx, p)
+			if portal != "" {
+				result[portal] = nqn
+			}
+		}
+	}
+	return result, nil
+}
+
+// buildExistInfo parses the already-connected portals and their NQN mapping from a pre-fetched
+// snapshot. A missing NQN mapping is tolerated (treated as empty) because an empty snapshot is a
+// valid state when no portal is connected yet; callers then fall back to "nvme discover".
+func buildExistInfo(ctx context.Context, snapshot map[string]interface{}) (map[string]bool,
+	map[string]string, error) {
+	existSessions, err := getExistSessionsFromInfo(ctx, snapshot)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	existNQNs, err := getExistNQNsByPortalFromInfo(ctx, snapshot)
+	if err != nil {
+		log.AddContext(ctx).Warningf("Parse NQN from nvme snapshot failed, treat as empty: %v", err)
+		existNQNs = map[string]string{}
+	}
+	return existSessions, existNQNs, nil
+}
+
+// launchConnectVol starts one goroutine that connects and scans the given portal, recovering any
+// panic so a single portal failure cannot crash the whole stage request.
+func launchConnectVol(ctx context.Context, request connectVolRequest, nvmeShareData *shareData,
+	wait *sync.WaitGroup) {
+	wait.Add(1)
+	go func() {
+		defer func() {
+			wait.Done()
+			if r := recover(); r != nil {
+				log.AddContext(ctx).Errorf("Runtime error caught in loop routine: %v", r)
+				log.AddContext(ctx).Errorf("%s", debug.Stack())
+			}
+		}()
+		connectVol(ctx, request, nvmeShareData)
+	}()
+}
+
 func tryConnectVolume(ctx context.Context, connMap map[string]interface{}) (string, error) {
 	log.AddContext(ctx).Infof("Enter function:tryConnectVolume, param:%v", connMap)
 	conn, err := parseNVMeInfo(ctx, connMap)
@@ -296,7 +526,15 @@ func tryConnectVolume(ctx context.Context, connMap map[string]interface{}) (stri
 		return "", err
 	}
 
-	existSessions, err := getExistSessions(ctx)
+	// Fetch the subsystem info only once per stage request and share it with all portal
+	// goroutines. The snapshot is read from sysfs (falling back to "nvme list-subsys"), so the
+	// expensive command is not repeated per portal.
+	snapshot, err := connector.GetNVMeSnapshot(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	existSessions, existNQNs, err := buildExistInfo(ctx, snapshot)
 	if err != nil {
 		return "", err
 	}
@@ -309,27 +547,14 @@ func tryConnectVolume(ctx context.Context, connMap map[string]interface{}) (stri
 		lenIndex = 1
 	}
 	for index := 0; index < lenIndex; index++ {
-		tgtPortal := conn.tgtPortals[index]
-		wait.Add(1)
-
-		go func(portal, lunGUID, transport string) {
-			defer func() {
-				wait.Done()
-				if r := recover(); r != nil {
-					log.AddContext(ctx).Errorf("Runtime error caught in loop routine: %v", r)
-					log.AddContext(ctx).Errorf("%s", debug.Stack())
-				}
-
-				log.Flush()
-			}()
-
-			connectVol(ctx, connectVolRequest{
-				existSessions: existSessions,
-				portal:        portal,
-				lunGUID:       lunGUID,
-				transport:     transport,
-			}, nvmeShareData)
-		}(tgtPortal, conn.tgtLunGUID, conn.transport)
+		launchConnectVol(ctx, connectVolRequest{
+			existSessions: existSessions,
+			existNQNs:     existNQNs,
+			snapshot:      snapshot,
+			portal:        conn.tgtPortals[index],
+			lunGUID:       conn.tgtLunGUID,
+			transport:     conn.transport,
+		}, nvmeShareData, &wait)
 	}
 
 	mPath, err = findDevice(ctx, conn, nvmeShareData)
@@ -492,7 +717,7 @@ func checkNativePathAvailable(ctx context.Context, disk string, conn connectorIn
 	return path.Join("/dev", disk), nil
 }
 
-func getSubSysPaths(ctx context.Context, nvmeConnectInfo map[string]interface{}, targetNqn string) []interface{} {
+func GetSubSysPaths(ctx context.Context, nvmeConnectInfo map[string]interface{}, targetNqn string) []interface{} {
 	subSystems, ok := nvmeConnectInfo["Subsystems"].([]interface{})
 	if !ok {
 		msg := "there are noSubsystems in the nvmeConnectInfo"
@@ -565,7 +790,7 @@ func getSubPathInfo(ctx context.Context, p interface{}) (string, string) {
 	return "", ""
 }
 
-func getSubSysPort(ctx context.Context, subPaths []interface{}, tgtPortal string) string {
+func GetSubSysPort(ctx context.Context, subPaths []interface{}, tgtPortal string) string {
 	for _, p := range subPaths {
 		portal, nvmePath := getSubPathInfo(ctx, p)
 		if portal != "" && portal == tgtPortal {
@@ -575,18 +800,7 @@ func getSubSysPort(ctx context.Context, subPaths []interface{}, tgtPortal string
 	return ""
 }
 
-func scanNVMeDevice(ctx context.Context,
-	nvmeConnectInfo map[string]interface{},
-	targetNqn, tgtPortal, tgtLunGUID string) (string, error) {
-	subPaths := getSubSysPaths(ctx, nvmeConnectInfo, targetNqn)
-	devicePort := getSubSysPort(ctx, subPaths, tgtPortal)
-
-	if devicePort == "" {
-		msg := fmt.Sprintf("Cannot get nvme device port of portal %s", tgtPortal)
-		log.AddContext(ctx).Warningln(msg)
-		return "", errors.New(msg)
-	}
-
+func scanNVMeDevice(ctx context.Context, devicePort, tgtLunGUID string) (string, error) {
 	err := connector.DoScanNVMeDevice(ctx, devicePort)
 	if err != nil {
 		return "", err
@@ -644,7 +858,7 @@ func waitAllPathOnline(ctx context.Context, device string, portals []string, exp
 	return utils.WaitUntil(func() (bool, error) {
 		log.AddContext(ctx).Infof("Start to watch subpath, device:%s, portals:%v, expectNum:%d",
 			device, portals, expectNum)
-		nvmeConnectInfo, err := connector.GetSubSysInfo(ctx)
+		nvmeConnectInfo, err := connector.GetNVMeSnapshot(ctx)
 		if err != nil {
 			return false, err
 		}

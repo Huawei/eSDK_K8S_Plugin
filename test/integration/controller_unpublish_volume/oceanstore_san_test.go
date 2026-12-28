@@ -33,7 +33,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func Test_ControllerUnpublishVolume_OceanstorSan_Success(t *testing.T) {
+func Test_MST_ControllerUnpublishVolume_OceanstorSan_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeOceanstorSanData()

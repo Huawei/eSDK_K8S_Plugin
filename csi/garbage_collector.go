@@ -190,7 +190,7 @@ func isNodePvValid(nodePVVolumeHandle string, k8sVolumes map[string]struct{}) bo
 }
 
 func cleanStaleDevicesWithRetry(ctx context.Context, retry int, volumeHandle, lunWWN string,
-	staleDeviceCleanupChan chan bool) {
+	staleDeviceCleanupChan chan<- bool) {
 	for i := 0; i < retry; i++ {
 		err := cleanStaleDevices(ctx, volumeHandle, lunWWN)
 		if err != nil {

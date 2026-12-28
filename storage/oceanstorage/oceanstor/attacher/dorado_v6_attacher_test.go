@@ -51,6 +51,7 @@ func TestDoradoV6Attacher_ControllerAttach_Success(t *testing.T) {
 	}
 
 	wantRes := map[string]interface{}{
+		"protocol":   constants.ProtocolRoceNVMe,
 		"tgtPortals": []string{"127.0.0.1"},
 		"tgtLunGuid": "guid1",
 	}

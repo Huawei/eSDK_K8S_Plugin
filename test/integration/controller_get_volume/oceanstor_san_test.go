@@ -23,7 +23,7 @@ import (
 	"testing"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/backend/cache"
@@ -34,7 +34,7 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/test/mocks/mock_client"
 )
 
-func TestControllerGetVolume_OceanstorSan_Success_NormalStatus(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorSan_Success_NormalStatus(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorSanData()
 	ctx := context.Background()
@@ -51,12 +51,12 @@ func TestControllerGetVolume_OceanstorSan_Success_NormalStatus(t *testing.T) {
 	resp, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.NoError(t, err)
-	require.NotNil(t, resp.Status)
-	require.False(t, resp.Status.VolumeCondition.Abnormal)
+	assert.NoError(t, err)
+	assert.NotNil(t, resp.Status)
+	assert.False(t, resp.Status.VolumeCondition.Abnormal)
 }
 
-func TestControllerGetVolume_OceanstorSan_FaultStatus(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorSan_FaultStatus(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorSanData()
 	ctx := context.Background()
@@ -73,13 +73,13 @@ func TestControllerGetVolume_OceanstorSan_FaultStatus(t *testing.T) {
 	resp, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.NoError(t, err)
-	require.NotNil(t, resp.Status)
-	require.True(t, resp.Status.VolumeCondition.Abnormal)
-	require.Contains(t, resp.Status.VolumeCondition.Message, "fault")
+	assert.NoError(t, err)
+	assert.NotNil(t, resp.Status)
+	assert.True(t, resp.Status.VolumeCondition.Abnormal)
+	assert.Contains(t, resp.Status.VolumeCondition.Message, "fault")
 }
 
-func TestControllerGetVolume_OceanstorSan_VolumeNotFound(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorSan_VolumeNotFound(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorSanData()
 	ctx := context.Background()
@@ -95,12 +95,12 @@ func TestControllerGetVolume_OceanstorSan_VolumeNotFound(t *testing.T) {
 	resp, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.NoError(t, err)
-	require.NotNil(t, resp.Status)
-	require.True(t, resp.Status.VolumeCondition.Abnormal)
+	assert.NoError(t, err)
+	assert.NotNil(t, resp.Status)
+	assert.True(t, resp.Status.VolumeCondition.Abnormal)
 }
 
-func TestControllerGetVolume_OceanstorSan_APIError(t *testing.T) {
+func Test_MST_ControllerGetVolume_OceanstorSan_APIError(t *testing.T) {
 	// Arrange
 	data := fakeOceanstorSanData()
 	ctx := context.Background()
@@ -117,9 +117,9 @@ func TestControllerGetVolume_OceanstorSan_APIError(t *testing.T) {
 	resp, err := csiServer.ControllerGetVolume(ctx, data.request())
 
 	// Assert
-	require.NoError(t, err)
-	require.NotNil(t, resp.Status)
-	require.True(t, resp.Status.VolumeCondition.Abnormal)
+	assert.NoError(t, err)
+	assert.NotNil(t, resp.Status)
+	assert.True(t, resp.Status.VolumeCondition.Abnormal)
 }
 
 func fakeOceanstorSanData() *oceanstorSanData {

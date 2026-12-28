@@ -24,7 +24,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
@@ -38,7 +38,7 @@ import (
 
 const invalidQuota = math.MaxUint64
 
-func TestControllerExpandVolume_FusionStorageNas_Success(t *testing.T) {
+func Test_MST_ControllerExpandVolume_FusionStorageNas_Success(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	cases := []struct {
@@ -71,13 +71,13 @@ func TestControllerExpandVolume_FusionStorageNas_Success(t *testing.T) {
 			resp, err := csiServer.ControllerExpandVolume(ctx, data.request())
 
 			// assert
-			require.NoError(t, err)
-			require.Equal(t, data.response(), resp)
+			assert.NoError(t, err)
+			assert.Equal(t, data.response(), resp)
 		})
 	}
 }
 
-func TestControllerExpandVolume_FusionStorageNas_FailedWithEmptyQuota(t *testing.T) {
+func Test_MST_ControllerExpandVolume_FusionStorageNas_FailedWithEmptyQuota(t *testing.T) {
 	// arrange
 	ctx := context.Background()
 	data := fakeFusionStorageNasExpandWithEmptyQuota()
@@ -98,7 +98,7 @@ func TestControllerExpandVolume_FusionStorageNas_FailedWithEmptyQuota(t *testing
 	_, err := csiServer.ControllerExpandVolume(ctx, data.request())
 
 	// assert
-	require.ErrorContains(t, err, "does not contain id field")
+	assert.ErrorContains(t, err, "does not contain id field")
 }
 
 func fakeFusionStorageNasExpandHardQuotaSuccess() *fusionStorageNas {

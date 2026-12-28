@@ -197,6 +197,10 @@ func (cli *HostClient) UpdateHost(ctx context.Context, id string, alua map[strin
 		data["hyperMetroPathOptimized"] = hyperMetroPathOptimized
 	}
 
+	if subSystemSN, ok := alua["subSystemSn"]; ok {
+		data["subSystemSn"] = subSystemSN
+	}
+
 	resp, err := cli.Put(ctx, url, data)
 	if err != nil {
 		return err

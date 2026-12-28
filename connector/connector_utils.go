@@ -30,6 +30,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/csi/app"
@@ -37,6 +38,64 @@ import (
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils"
 	"github.com/Huawei/eSDK_K8S_Plugin/v4/utils/log"
 )
+
+// deviceReadyPollInterval is the interval between retry attempts when waiting
+// for a newly appeared disk to become openable.
+const deviceReadyPollInterval = 100 * time.Millisecond
+
+// openDevice wraps syscall.Open for testability. Tests use gomonkey to patch
+// this same-package function instead of syscall.Open directly, because
+// gomonkey cross-package patches of standard library functions fail silently
+// on Windows. The //go:noinline directive prevents the compiler from inlining
+// this function into waitForDeviceReady, which would make gomonkey patches
+// ineffective.
+//
+//go:noinline
+func openDevice(devPath string) (int, error) {
+	fd, err := syscall.Open(devPath, syscall.O_RDONLY, 0)
+	return int(fd), err
+}
+
+// closeDevice wraps syscall.Close for cross-platform testability. On Windows
+// syscall.Close expects a syscall.Handle (uintptr); on Linux it expects an
+// int. Tests use gomonkey to patch this same-package function so fake fds
+// never reach the OS. The //go:noinline directive prevents inlining which
+// would make gomonkey patches ineffective.
+//
+//go:noinline
+func closeDevice(fd int) error {
+	return syscallClose(fd)
+}
+
+// waitForDeviceReady polls syscall.Open on a device until it succeeds (device
+// is ready) or the configured timeout expires. Any error from open — including
+// ENXIO — is treated as "not ready yet" and retried. Returns true if the device
+// became openable within the timeout; returns false on timeout.
+//
+// The device parameter must be the full device path (e.g. "/dev/sda"). Callers
+// that hold a bare device name (like ClearUnavailableDevice) must prepend
+// "/dev/" before calling.
+//
+// On kernel 5.15+, device_add_disk creates the sysfs entry before bdev_add,
+// so open() returns ENXIO in that window. This function bridges that gap.
+func waitForDeviceReady(ctx context.Context, device string) bool {
+	err := utils.WaitUntil(
+		func() (bool, error) {
+			fd, openErr := openDevice(device)
+			if openErr != nil {
+				log.AddContext(ctx).Infof("Device %s not ready (%v), retrying...", device, openErr)
+				return false, nil
+			}
+			if closeErr := closeDevice(fd); closeErr != nil {
+				log.AddContext(ctx).Warningf("Failed to close device %s fd %d: %v", device, fd, closeErr)
+			}
+			return true, nil
+		},
+		app.GetGlobalConfig().DeviceReadyTimeout,
+		deviceReadyPollInterval,
+	)
+	return err == nil
+}
 
 const (
 	// NotUseMultipath means the device does not use multipath service
@@ -583,16 +642,14 @@ func findMultiPathMaps(foundDevices []string) (map[string][]string, string) {
 }
 
 func getSCSIWwnByScsiID(ctx context.Context, hostDevice string) (string, error) {
-	priorityCmd := fmt.Sprintf("/usr/lib/udev/scsi_id --page 0x83 --whitelisted %s", hostDevice)
-	output, err := utils.ExecShellCmd(ctx, priorityCmd)
+	output, err := utils.ExecShellCmd(ctx, "/usr/lib/udev/scsi_id --page 0x83 --whitelisted %s", hostDevice)
 	if err != nil {
 		// /bin/sh echo "not found"
 		// /bin/bash echo "no such file or directory"
 		lowerOutput := strings.ToLower(output)
 		if strings.Contains(lowerOutput, "no such file or directory") ||
 			strings.Contains(lowerOutput, "not found") {
-			alternateCmd := fmt.Sprintf("/lib/udev/scsi_id --page 0x83 --whitelisted %s", hostDevice)
-			output, err = utils.ExecShellCmd(ctx, alternateCmd)
+			output, err = utils.ExecShellCmd(ctx, "/lib/udev/scsi_id --page 0x83 --whitelisted %s", hostDevice)
 		}
 		if err != nil {
 			return "", utils.Errorf(ctx, "Failed to get scsi id of device %s, err is %v", hostDevice, err)
@@ -903,9 +960,9 @@ func getVLunIDByDeviceName(ctx context.Context, device string, devType int) (str
 
 	switch devType {
 	case UseUltraPath:
-		output, err = utils.ExecShellCmd(ctx, "upadmin show vlun | grep -w %s", device)
+		output, err = utils.ExecShellCmd(ctx, "upadmin show vlun type=all | grep -w %s", device)
 	case UseUltraPathNVMe:
-		output, err = utils.ExecShellCmd(ctx, "upadmin_plus show vlun | grep -w %s", device)
+		output, err = utils.ExecShellCmd(ctx, "upadmin_plus show vlun type=all | grep -w %s", device)
 	default:
 		log.AddContext(ctx).Errorf("get vlun ID failed, invalid devType:%d", devType)
 		return "", errors.New("get vlun id failed")
@@ -930,7 +987,7 @@ func getVLunIDByDeviceName(ctx context.Context, device string, devType int) (str
 func getHCTLByVlunID(ctx context.Context, vlunID string) ([]string, error) {
 	var subDevices []string
 
-	output, err := utils.ExecShellCmd(ctx, "upadmin show vlun id=%s | grep Path", vlunID)
+	output, err := utils.ExecShellCmd(ctx, "upadmin show vlun id=%s type=all | grep Path", vlunID)
 	if err != nil {
 		return subDevices, err
 	}
@@ -1066,8 +1123,7 @@ func multiPathReconfigure(ctx context.Context) {
 }
 
 func multiPathResizeMap(ctx context.Context, device string) (string, error) {
-	cmd := fmt.Sprintf("multipathd resize map %s", device)
-	output, err := utils.ExecShellCmd(ctx, cmd)
+	output, err := utils.ExecShellCmd(ctx, "multipathd resize map %s", device)
 	return output, err
 }
 
@@ -1341,11 +1397,23 @@ func CheckConnectSuccess(ctx context.Context, device, tgtLunWWN string) bool {
 
 // ClearUnavailableDevice is to check the sd device connect success, otherwise delete the device
 func ClearUnavailableDevice(ctx context.Context, device, lunWWN string) string {
+	// device is a bare device name (e.g. "sda"); waitForDeviceReady expects a
+	// full path. CheckConnectSuccess/DeleteSDDev below keep using the bare name.
+	devPath := fmt.Sprintf("/dev/%s", device)
+	if !waitForDeviceReady(ctx, devPath) {
+		log.AddContext(ctx).Warningf("Device %s not ready after %s, proceeding to clear",
+			device, app.GetGlobalConfig().DeviceReadyTimeout)
+		if err := DeleteSDDev(ctx, device); err != nil {
+			log.AddContext(ctx).Warningf("Clear device %s for lun %s error: %v", device, lunWWN, err)
+		}
+		return ""
+	}
+
 	if !CheckConnectSuccess(ctx, device, lunWWN) {
 		if err := DeleteSDDev(ctx, device); err != nil {
 			log.AddContext(ctx).Warningf("Clear device %s for lun %s error: %v", device, lunWWN, err)
 		}
-		device = ""
+		return ""
 	}
 	return device
 }
@@ -1355,6 +1423,12 @@ var VerifySingleDevice = func(ctx context.Context,
 	device, lunWWN, errCode string,
 	f func(context.Context, string) error) error {
 	log.AddContext(ctx).Infof("Found the dev %s", device)
+
+	if !waitForDeviceReady(ctx, device) {
+		log.AddContext(ctx).Errorf("Device %s not ready after %s", device, app.GetGlobalConfig().DeviceReadyTimeout)
+		return errors.New(errCode)
+	}
+
 	_, err := ReadDevice(ctx, device)
 	if err != nil {
 		return err
@@ -1479,14 +1553,12 @@ var GetDeviceSize = func(ctx context.Context, hostDevice string) (int64, error) 
 
 // IsInFormatting is to check the device whether in formatting
 var IsInFormatting = func(ctx context.Context, sourcePath, fsType string) (bool, error) {
-	var cmd string
 	if fsType != "ext2" && fsType != "ext3" && fsType != "ext4" && fsType != "xfs" {
 		return false, utils.Errorf(ctx, "Do not support the type %s.", fsType)
 	}
 
-	cmd = fmt.Sprintf("ps -aux | grep mkfs | grep -w %s | wc -l |awk '{if($1>1) print 1; else print 0}'",
-		sourcePath)
-	output, err := utils.ExecShellCmd(ctx, cmd)
+	output, err := utils.ExecShellCmd(ctx,
+		"ps -aux | grep mkfs | grep -w %s | wc -l |awk '{if($1>1) print 1; else print 0}'", sourcePath)
 	if err != nil {
 		return false, err
 	}
@@ -1502,7 +1574,12 @@ func GetVLunIDByDevName(ctx context.Context, upType, devName string) (string, er
 		return "", err
 	}
 
-	splitInfo := strings.Fields(strings.TrimSpace(output))
+	if strings.TrimSpace(output) == "" {
+		return "", utils.Errorf(ctx, "The result of upadmin is empty for vlun %s", devName)
+	}
+
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	splitInfo := strings.Fields(lines[0])
 	if len(splitInfo) != lengthOfUltraPathInfo {
 		return "", utils.Errorf(ctx, "The result of upadmin is not valid for vlun %s", devName)
 	}
@@ -1518,6 +1595,7 @@ func getFieldFromUltraPathInfo(output, field string) ([]string, error) {
 	var fieldInfo []string
 	splitLines := strings.Split(output, "\n")
 	for _, line := range splitLines {
+		line = strings.TrimSpace(line)
 		if !strings.Contains(line, ":") {
 			continue
 		}

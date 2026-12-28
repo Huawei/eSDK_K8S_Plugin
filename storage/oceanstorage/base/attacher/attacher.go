@@ -505,18 +505,28 @@ func (p *AttachmentManager) getNVMeProperties(ctx context.Context, wwn, hostLunI
 // GetMappingProperties gets the mapping properties
 func (p *AttachmentManager) GetMappingProperties(ctx context.Context,
 	wwn, hostLunId string, parameters map[string]interface{}) (map[string]interface{}, error) {
+	var err error
+	result := map[string]interface{}{}
+
 	if p.Protocol == constants.ProtocolIscsi {
-		return p.getISCSIProperties(ctx, wwn, hostLunId, parameters)
+		result, err = p.getISCSIProperties(ctx, wwn, hostLunId, parameters)
 	} else if p.Protocol == constants.ProtocolFC {
-		return p.getFCProperties(ctx, wwn, hostLunId, parameters)
+		result, err = p.getFCProperties(ctx, wwn, hostLunId, parameters)
 	} else if p.Protocol == constants.ProtocolFCNVMe {
-		return p.getFCNVMeProperties(ctx, wwn, hostLunId, parameters)
+		result, err = p.getFCNVMeProperties(ctx, wwn, hostLunId, parameters)
 	} else if p.Protocol == constants.ProtocolRoce || p.Protocol == constants.ProtocolRoceNVMe ||
 		p.Protocol == constants.ProtocolTCPNVMe {
-		return p.getNVMeProperties(ctx, wwn, hostLunId, parameters)
+		result, err = p.getNVMeProperties(ctx, wwn, hostLunId, parameters)
+	} else {
+		return nil, utils.Errorf(ctx, "UnSupport protocol %s", p.Protocol)
 	}
 
-	return nil, utils.Errorf(ctx, "UnSupport protocol %s", p.Protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	result["protocol"] = p.Protocol
+	return result, nil
 }
 
 func (p *AttachmentManager) getValidISCSIProperties(ctx context.Context) (map[string]bool, map[string]string, error) {
