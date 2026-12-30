@@ -254,11 +254,11 @@ func GenerateHashCode(txt string, max int) string {
 
 // BuildBackendName build backend name
 func BuildBackendName(name string) string {
+	hashCode := GenerateHashCode(name, BackendNameUidMaxLength)
 	nameLen := BackendNameMaxLength - BackendNameUidMaxLength - 1
 	if len(name) > nameLen {
 		name = name[:nameLen]
 	}
-	hashCode := GenerateHashCode(name, BackendNameUidMaxLength)
 	mappingName := BackendNameMapping(name)
 	return fmt.Sprintf("%s-%s", mappingName, hashCode)
 }
